@@ -1,0 +1,983 @@
+/* Documents & OCR, Internal Validation Matrix, Accreditation, Reports (PDF/XLSX), Admin, Normative & Security */
+const ViewsAdmin = {
+  async documents(container) {
+    const res = await API.get("/api/documents", App.getFilters());
+    const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Gestión Documental Versionada y Extracción OCR Local</h2>
+          <p>Preservación inmutable de versiones, detección automática de duplicados SHA-256, validación MARSH y URLs de descarga firmadas temporales</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Requisito</th><th>Contratista / Periodo</th><th>Archivo y Versión</th><th>Hash / Alertas</th><th>Vencimiento</th><th>Estado</th><th>Acciones</th></tr></thead>
+            <tbody>
+              ${res.documents.map(d => `
+                <tr>
+                  <td class="mono"><strong>${esc(d.requirement_code)}</strong><br><span class="muted" style="font-size:11px;">${esc(d.component_code || "General")}</span></td>
+                  <td>${esc(d.contractor_name)}<br><span class="muted">${esc(d.period_code)}</span></td>
+                  <td>
+                    <strong>${esc(d.original_filename)}</strong> <span class="badge badge-navy">v${d.version_number}</span>
+                    ${d.is_current_version ? '<span class="badge badge-green">Vigente</span>' : '<span class="badge badge-gray">Histórica</span>'}
+                    <div class="muted" style="font-size:11px;">${esc(d.uploader_comment || "")}</div>
+                  </td>
+                  <td>
+                    <span class="mono" style="font-size:10.5px;">${esc(d.sha256_hash.slice(0, 12))}...</span>
+                    ${d.is_duplicate_hash ? '<div><span class="badge badge-amber">Duplicado SHA-256</span></div>' : ""}
+                    ${d.is_marsh_evidence ? `<div><span class="badge ${d.marsh_validated ? "badge-green" : "badge-amber"}">${d.marsh_validated ? "MARSH Validado" : "MARSH Pendiente"}</span></div>` : ""}
+                  </td>
+                  <td>${fmtDatePE(d.doc_expiry_date)}</td>
+                  <td>${badgeStatus(d.review_status)}</td>
+                  <td>
+                    <div class="actions-row">
+                      <button class="btn btn-outline btn-sm" onclick="ViewsAdmin.downloadSigned('${d.id}')">Descargar</button>
+                      <button class="btn btn-outline btn-sm" onclick="ViewsAdmin.openOcrDrawer('${d.id}')">OCR (${d.extractions_count})</button>
+                      ${isSeyses && d.is_marsh_evidence && !d.marsh_validated ? `<button class="btn btn-teal btn-sm" onclick="ViewsAdmin.validateMarsh('${d.id}')">Validar MARSH</button>` : ""}
+                    </div>
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async downloadSigned(docId) {
+    try {
+      const r = await API.get(`/api/documents/${docId}/download-url`);
+      window.open(r.download_url, "_blank");
+      showToast("URL temporal firmada generada y descarga auditada.");
+    } catch (e) { showToast(e.message, true); }
+  },
+
+  async validateMarsh(docId) {
+    try {
+      await API.put(`/api/documents/${docId}/review`, { review_status: "APROBADO", marsh_validated: true, reason: "Validación contractual de evidencia MARSH" });
+      showToast("Evidencia MARSH validada contractualmente.");
+      App.refresh();
+    } catch (e) { showToast(e.message, true); }
+  },
+
+  async openOcrDrawer(docId) {
+    const res = await API.get(`/api/documents/${docId}/extractions`);
+    const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
+    App.openDrawer(`Extracción Documental / OCR – ${res.document.original_filename}`, `
+      <div class="alert-banner alert-info">Procesamiento 100% local (Ley N.º 29733). La IA asiste en la extracción pero nunca determina incumplimientos legales sin validación humana.</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Origen (Pág/Celda)</th><th>Campo</th><th>Valor Normalizado</th><th>Confianza</th><th>Estado</th><th>Acción</th></tr></thead>
+          <tbody>
+            ${res.extractions.map(ex => `
+              <tr>
+                <td style="font-size:11.5px;">${esc(ex.source_location)}</td>
+                <td><strong>${esc(ex.field_name)}</strong></td>
+                <td class="mono">${esc(ex.normalized_value)}</td>
+                <td>${Math.round(ex.confidence * 100)}%</td>
+                <td>${badgeStatus(ex.review_status)}</td>
+                <td>${isSeyses && ex.review_status !== "VERIFICADO" ? `<button class="btn btn-teal btn-sm" onclick="ViewsAdmin.verifyExtraction('${ex.id}', '${docId}')">Verificar</button>` : "—"}</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    `);
+  },
+
+  async verifyExtraction(exId, docId) {
+    await API.put(`/api/extractions/${exId}/verify`, { review_status: "VERIFICADO" });
+    showToast("Dato extraído verificado por auditor.");
+    ViewsAdmin.openOcrDrawer(docId);
+  },
+
+  openUploadModal(prId, reqCode, isRemediation) {
+    App.openModal(`${isRemediation ? "Adjuntar Subsanación" : "Cargar Documento(s)"} – ${reqCode}`, `
+      <form id="upload-doc-form">
+        <div class="alert-banner alert-info">Formatos seguros: PDF, XLSX, CSV, PNG/JPG, TXT, ZIP (máx. 25 MB). Nunca elimina versiones previas.</div>
+        <div class="form-group"><label>Seleccionar archivo(s) (individual o masivo)</label><input type="file" name="files" multiple required /></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Componente Interno (Opcional)</label><input name="component_code" placeholder="Ej. R1, SCTR_SALUD, CARTA_DEPOSITO" /></div>
+          <div class="form-group"><label>Fecha de Vencimiento (si aplica)</label><input type="date" name="doc_expiry_date" /></div>
+        </div>
+        <div class="form-group"><label><input type="checkbox" name="is_marsh_evidence" style="width:auto;margin-right:6px;" /> Evidencia alternativa MARSH (sujeta a validación contractual)</label></div>
+        <div class="form-group"><label>Comentarios</label><textarea name="comment" rows="2" placeholder="Observaciones de la carga..."></textarea></div>
+        <button type="submit" class="btn btn-primary btn-block">Subir Versión Inmutable</button>
+      </form>
+    `);
+    document.getElementById("upload-doc-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const form = ev.target;
+      const fd = new FormData();
+      fd.append("period_requirement_id", prId);
+      fd.append("component_code", form.component_code.value);
+      fd.append("doc_expiry_date", form.doc_expiry_date.value);
+      fd.append("comment", form.comment.value);
+      fd.append("is_remediation_doc", isRemediation ? "1" : "0");
+      fd.append("is_marsh_evidence", form.is_marsh_evidence.checked ? "1" : "0");
+      for (const file of form.files.files) fd.append("file", file);
+      try {
+        const res = await API.post("/api/documents/upload", fd);
+        const dup = res.uploaded.some(u => u.is_duplicate_hash);
+        showToast(dup ? "Archivo cargado (ADVERTENCIA: Hash SHA-256 duplicado detectado)." : `Se cargaron ${res.uploaded.length} archivo(s) exitosamente.`);
+        App.closeModal();
+        App.refresh();
+      } catch (e) { showToast(e.message, true); }
+    };
+  },
+
+  async validationMatrix(container) {
+    const res = await API.get("/api/validation-criteria");
+    const isAdmin = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Matriz Interna de Validaciones Laborales SEYSES (${res.criteria.length} Controles)</h2>
+          <p>Todos los criterios se vinculan estrictamente a los 17 requisitos documentarios (REQ-01 a REQ-17). Compatible con importación desde Excel SEYSES.</p>
+        </div>
+        <div class="actions-row">
+          ${isAdmin ? `<button class="btn btn-teal" onclick="ViewsAdmin.openImportExcelModal()">Importar Matriz Maestra Excel (.xlsx)</button>` : ""}
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Req.</th><th>Código</th><th>Categoría</th><th>Obligación y Concepto</th><th>Base Normativa</th><th>Fórmula / Método</th><th>Tipo</th><th>Criticidad</th><th>Versión</th></tr></thead>
+            <tbody>
+              ${res.criteria.map(c => `
+                <tr>
+                  <td class="mono"><strong>${esc(c.requirement_code)}</strong></td>
+                  <td class="mono">${esc(c.criterion_code)}</td>
+                  <td>${esc(c.labor_category)}</td>
+                  <td><strong>${esc(c.labor_obligation)}</strong><div class="muted" style="font-size:11.5px;">${esc(c.control_description)}</div></td>
+                  <td style="font-size:11.5px;">${esc(c.legal_basis)}</td>
+                  <td class="mono" style="font-size:11px;">${esc(c.formula || c.calculation_method || "—")}</td>
+                  <td>${esc(c.validation_type)}</td>
+                  <td>${badgeCriticality(c.default_criticality)}</td>
+                  <td>v${esc(c.version)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  openImportExcelModal() {
+    App.openModal("Importar Matriz Maestra de Validaciones SEYSES (.xlsx)", `
+      <form id="import-excel-form">
+        <div class="alert-banner alert-info">Columnas esperadas desde fila 2: Requisito (REQ-01..REQ-17), Código Criterio, Categoría, Obligación, Concepto, Descripción, Fuente, Base Normativa, Régimen, Periodicidad, Tipo, Evidencia, Criticidad.</div>
+        <div class="form-group"><label>Archivo Excel (.xlsx)</label><input type="file" name="file" accept=".xlsx" required /></div>
+        <button type="submit" class="btn btn-teal btn-block">Importar y Versionar Criterios</button>
+      </form>
+    `);
+    document.getElementById("import-excel-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = new FormData();
+      fd.append("file", ev.target.file.files[0]);
+      try {
+        const r = await API.post("/api/validation-criteria/import-excel", fd);
+        showToast(`Matriz importada: ${r.imported} criterios actualizados, ${r.rejected.length} rechazados.`);
+        App.closeModal();
+        App.refresh();
+      } catch (e) { showToast(e.message, true); }
+    };
+  },
+
+  async accreditation(container) {
+    const res = await API.get("/api/accreditation", App.getFilters());
+    const isSeysesCoord = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    const isClient = App.user.role === "CLIENT_VIEWER";
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Resultados de Acreditación Laboral</h2>
+          <p>SEYSES emite el resultado técnico de supervisión (bloqueando conformidad si existen críticos abiertos o cobertura &lt; 80%). Statkraft conserva la decisión contractual.</p>
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Contratista</th><th>Proyecto / Periodo</th><th>Cump. Doc.</th><th>Cump. Lab.</th><th>Cobertura</th><th>Crít. / Alt.</th><th>Cont. Pend.</th><th>Resultado Técnico SEYSES</th><th>Decisión Contractual Cliente</th><th>Acción</th></tr></thead>
+            <tbody>
+              ${res.accreditations.map(a => `
+                <tr>
+                  <td><strong>${esc(a.contractor_name)}</strong></td>
+                  <td>${esc(a.project_name)}<br><span class="muted">${esc(a.period_code)}</span></td>
+                  <td class="mono">${esc(a.evaluation.metrics.cumplimiento_documental)}</td>
+                  <td class="mono">${esc(a.evaluation.metrics.cumplimiento_laboral)}</td>
+                  <td class="mono">${esc(a.evaluation.metrics.cobertura_evaluacion)}</td>
+                  <td><span class="badge badge-red">${a.evaluation.metrics.critical_open}</span> / <span class="badge badge-amber">${a.evaluation.metrics.high_open}</span></td>
+                  <td class="mono">${fmtPEN(a.evaluation.metrics.contingency_pending)}</td>
+                  <td>
+                    ${badgeStatus(a.accreditation_status)}
+                    <div class="muted" style="font-size:11px;margin-top:3px;">${esc(a.evaluation.reasons[0] || "")}</div>
+                  </td>
+                  <td>${a.client_decision ? `<span class="badge badge-navy">${esc(a.client_decision)}</span>` : '<span class="muted">Pendiente</span>'}</td>
+                  <td>
+                    ${isSeysesCoord ? `<button class="btn btn-teal btn-sm" onclick="ViewsAdmin.approveClosePeriod('${a.id}')">Aprobar Cierre</button>` : ""}
+                    ${isClient ? `<button class="btn btn-primary btn-sm" onclick="ViewsAdmin.openClientDecisionModal('${a.id}', '${esc(a.contractor_name)}')">Decisión Cliente</button>` : ""}
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async approveClosePeriod(pid) {
+    try {
+      const r = await API.post(`/api/periods/${pid}/close`, {});
+      showToast(`Periodo cerrado. Resultado técnico: ${r.accreditation.suggested_status}.`);
+      App.refresh();
+    } catch (e) { showToast(e.message, true); }
+  },
+
+  openClientDecisionModal(pid, name) {
+    App.openModal(`Decisión Contractual Cliente – ${name}`, `
+      <form id="client-dec-form">
+        <div class="form-group">
+          <label>Decisión Contractual (Statkraft Perú)</label>
+          <select name="client_decision" required>
+            <option value="HABILITADO_CON_COMPROMISO">Habilitado con Compromiso de Subsanación</option>
+            <option value="RETENCION_PARCIAL_FACTURACION">Retención Parcial Preventiva de Facturación</option>
+            <option value="SUSPENSION_TEMPORAL_INGRESO">Suspensión Temporal de Ingreso a Sitio</option>
+            <option value="CONFORME_CONTRACTUAL">Conformidad Contractual Sin Restricciones</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Registrar Decisión Contractual</button>
+      </form>
+    `);
+    document.getElementById("client-dec-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(ev.target).entries());
+      await API.put(`/api/accreditation/${pid}`, fd);
+      showToast("Decisión contractual registrada en auditoría.");
+      App.closeModal();
+      App.refresh();
+    };
+  },
+
+  async reports(container) {
+    const res = await API.get("/api/reports", App.getFilters());
+    const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
+    const isCoord = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Informes y Reportes Exportables (PDF & Excel)</h2>
+          <p>Los informes aprobados conservan una fotografía histórica inmutable de KPIs, hallazgos, contingencias y papeles de trabajo.</p>
+        </div>
+        <div class="actions-row">
+          ${isSeyses ? `<button class="btn btn-primary" onclick="ViewsAdmin.openGenerateReportModal()">+ Generar Nuevo Informe</button>` : ""}
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Código</th><th>Título y Tipo</th><th>Periodo</th><th>Contratista</th><th>Elaborado Por</th><th>Estado</th><th>Exportación</th></tr></thead>
+            <tbody>
+              ${res.reports.map(r => `
+                <tr>
+                  <td class="mono"><strong>${esc(r.report_code)}</strong></td>
+                  <td><strong>${esc(r.title)}</strong><div class="muted" style="font-size:11px;">${esc(res.report_types[r.report_type] || r.report_type)}</div></td>
+                  <td>${esc(r.period_code)}</td>
+                  <td>${esc(r.contractor_name || "Consolidado Cliente")}</td>
+                  <td>${esc(r.prepared_by_name || "—")}<br><span class="muted">${fmtDatePE(r.created_at)}</span></td>
+                  <td>${badgeStatus(r.status)}</td>
+                  <td>
+                    <div class="actions-row">
+                      <a class="btn btn-outline btn-sm" href="/api/reports/${r.id}/export?format=pdf" target="_blank">PDF</a>
+                      <a class="btn btn-teal btn-sm" href="/api/reports/${r.id}/export?format=xlsx" target="_blank">Excel (.xlsx)</a>
+                      ${isCoord && r.status === "BORRADOR" ? `<button class="btn btn-primary btn-sm" onclick="ViewsAdmin.approveReport('${r.id}')">Aprobar</button>` : ""}
+                    </div>
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async openGenerateReportModal() {
+    const [repRes, clRes, ctRes, perRes] = await Promise.all([
+      API.get("/api/reports"),
+      API.get("/api/clients"),
+      API.get("/api/contractors"),
+      API.get("/api/periods"),
+    ]);
+    const uniquePeriods = [...new Set((perRes.periods || []).map(p => p.period_code))].sort().reverse();
+    const periodOpts = (uniquePeriods.length ? uniquePeriods : ["2027-03", "2027-02", "2027-01"])
+      .map(code => `<option value="${esc(code)}">${esc(code)}</option>`).join("");
+    App.openModal("Generar Informe Técnico con Fotografía Histórica", `
+      <form id="gen-rep-form">
+        <div class="form-group">
+          <label>Tipo de Informe (14 Tipos SEYSES)</label>
+          <select name="report_type" required>
+            ${Object.entries(repRes.report_types).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Cliente Principal</label>
+            <select name="client_id" required>${clRes.clients.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}</select>
+          </div>
+          <div class="form-group">
+            <label>Periodo</label>
+            <select name="period_code">${periodOpts}</select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Contratista (Opcional – vacío para Consolidado)</label>
+          <select name="contractor_id">
+            <option value="">Consolidado Todas las Contratistas</option>
+            ${ctRes.contractors.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Capturar Fotografía y Generar Informe</button>
+      </form>
+    `);
+    document.getElementById("gen-rep-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(ev.target).entries());
+      await API.post("/api/reports", fd);
+      showToast("Informe generado con fotografía histórica inmutable.");
+      App.closeModal();
+      App.refresh();
+    };
+  },
+
+  async approveReport(rid) {
+    await API.put(`/api/reports/${rid}/approve`, {});
+    showToast("Informe aprobado y publicado para el cliente principal.");
+    App.refresh();
+  },
+
+  async clientsProjects(container) {
+    const [clRes, prRes, ctRes] = await Promise.all([API.get("/api/clients"), API.get("/api/projects"), API.get("/api/contracts")]);
+    const isAdmin = App.user.role === "SUPERADMIN";
+    container.innerHTML = `
+      <div class="page-header">
+        <div><h2>Administración de Clientes, Proyectos y Contratos de Servicio</h2><p>Estructura multiempresa y multiproyecto con trazabilidad independiente</p></div>
+        <div class="actions-row">
+          ${isAdmin ? `<button class="btn btn-primary" onclick="ViewsAdmin.openNewClientModal()">+ Nuevo Cliente</button><button class="btn btn-teal" onclick="ViewsAdmin.openNewProjectModal()">+ Nuevo Proyecto</button>` : ""}
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Clientes Principales (${clRes.clients.length})</h3></div>
+          <div class="table-wrap"><table><thead><tr><th>Código</th><th>RUC</th><th>Razón Social</th><th>Sector</th><th>Estado</th></tr></thead>
+          <tbody>${clRes.clients.map(c => `<tr><td class="mono">${esc(c.code)}</td><td class="mono">${esc(c.ruc)}</td><td><strong>${esc(c.business_name)}</strong></td><td>${esc(c.sector)}</td><td>${badgeStatus(c.status)}</td></tr>`).join("")}</tbody></table></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Proyectos (${prRes.projects.length})</h3></div>
+          <div class="table-wrap"><table><thead><tr><th>Código</th><th>Proyecto</th><th>Cliente</th><th>Ubicación</th></tr></thead>
+          <tbody>${prRes.projects.map(p => `<tr><td class="mono">${esc(p.code)}</td><td><strong>${esc(p.name)}</strong></td><td>${esc(p.client_name)}</td><td>${esc(p.location)}</td></tr>`).join("")}</tbody></table></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Contratos de Servicio (${ctRes.contracts.length})</h3></div>
+        <div class="table-wrap"><table><thead><tr><th>Contrato</th><th>Proyecto</th><th>Empresa Contratista</th><th>Riesgo SCTR</th><th>MARSH</th><th>PDT 601</th><th>Estado</th></tr></thead>
+        <tbody>${ctRes.contracts.map(sc => `<tr><td class="mono"><strong>${esc(sc.contract_number)}</strong></td><td>${esc(sc.project_name)}</td><td>${esc(sc.contractor_name)}</td><td>${sc.risk_activity ? "Sí" : "No"}</td><td>${sc.marsh_allowed ? "Permitido" : "No"}</td><td>${sc.pdt601_required ? "Sí" : "No"}</td><td>${badgeStatus(sc.status)}</td></tr>`).join("")}</tbody></table></div>
+      </div>
+    `;
+  },
+
+  openNewClientModal() {
+    App.openModal("Crear Cliente Principal", `
+      <form id="new-cli-form">
+        <div class="form-grid-2">
+          <div class="form-group"><label>RUC (11 dígitos)</label><input name="ruc" required maxlength="11" /></div>
+          <div class="form-group"><label>Sector</label><input name="sector" value="Energía y Minería" /></div>
+        </div>
+        <div class="form-group"><label>Razón Social</label><input name="business_name" required /></div>
+        <div class="form-group"><label>Contacto / Correo</label><input name="contact_email" type="email" /></div>
+        <button type="submit" class="btn btn-primary btn-block">Registrar Cliente</button>
+      </form>
+    `);
+    document.getElementById("new-cli-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      await API.post("/api/clients", Object.fromEntries(new FormData(ev.target).entries()));
+      showToast("Cliente registrado.");
+      App.closeModal();
+      await App.loadGlobalFilters();
+      App.refresh();
+    };
+  },
+
+  async openNewProjectModal() {
+    const clRes = await API.get("/api/clients");
+    App.openModal("Crear Proyecto", `
+      <form id="new-prj-form">
+        <div class="form-group"><label>Cliente Principal</label><select name="client_id" required>${clRes.clients.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}</select></div>
+        <div class="form-group"><label>Nombre del Proyecto</label><input name="name" required /></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Ubicación</label><input name="location" value="Lima, Perú" /></div>
+          <div class="form-group"><label>Inicio</label><input type="date" name="start_date" value="2027-01-01" /></div>
+        </div>
+        <button type="submit" class="btn btn-teal btn-block">Crear Proyecto</button>
+      </form>
+    `);
+    document.getElementById("new-prj-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      await API.post("/api/projects", Object.fromEntries(new FormData(ev.target).entries()));
+      showToast("Proyecto creado.");
+      App.closeModal();
+      await App.loadGlobalFilters();
+      App.refresh();
+    };
+  },
+
+  async contractors(container) {
+    const res = await API.get("/api/contractors", App.getFilters());
+    const isAdmin = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div><h2>Gestión de Empresas Contratistas y Subcontratistas</h2><p>Aislamiento multiempresa estricto, régimen laboral, REMYPE, SENCICO y CONAFOVICER</p></div>
+        <div class="actions-row">${isAdmin ? `<button class="btn btn-primary" onclick="ViewsAdmin.openNewContractorModal()">+ Registrar Contratista / Subcontratista</button>` : ""}</div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>RUC</th><th>Razón Social</th><th>Tipo</th><th>Régimen Default</th><th>REMYPE</th><th>SENCICO</th><th>CONAFOVICER</th><th>Trabajadores</th><th>Estado</th></tr></thead>
+            <tbody>
+              ${res.contractors.map(c => `
+                <tr>
+                  <td class="mono">${esc(c.ruc)}</td>
+                  <td><strong>${esc(c.business_name)}</strong>${c.parent_contractor_name ? `<div class="muted" style="font-size:11px;">Subcontratista de: ${esc(c.parent_contractor_name)}</div>` : ""}</td>
+                  <td><span class="badge ${c.company_type === "SUBCONTRATISTA" ? "badge-amber" : "badge-navy"}">${esc(c.company_type)}</span></td>
+                  <td>${esc(c.default_labor_regime)}</td>
+                  <td>${c.is_remype ? `Sí (${esc(c.remype_category)})` : "No"}</td>
+                  <td>${c.sencico_applicable ? "Aplicable" : "No aplicable"}</td>
+                  <td>${c.conafovicer_applicable ? "Aplicable" : "No aplicable"}</td>
+                  <td><strong>${c.workers_count}</strong></td>
+                  <td>${badgeStatus(c.status)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async openNewContractorModal() {
+    const [clRes, prRes] = await Promise.all([API.get("/api/clients"), API.get("/api/projects")]);
+    App.openModal("Registrar Empresa Contratista / Subcontratista", `
+      <form id="new-ctr-form">
+        <div class="form-grid-2">
+          <div class="form-group"><label>Cliente</label><select name="client_id">${clRes.clients.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}</select></div>
+          <div class="form-group"><label>Proyecto Asignado</label><select name="project_id">${prRes.projects.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>RUC</label><input name="ruc" required maxlength="11" /></div>
+          <div class="form-group"><label>Tipo</label><select name="company_type"><option value="CONTRATISTA">CONTRATISTA</option><option value="SUBCONTRATISTA">SUBCONTRATISTA</option></select></div>
+        </div>
+        <div class="form-group"><label>Razón Social</label><input name="business_name" required /></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Régimen Laboral</label><select name="default_labor_regime"><option value="REGIMEN_GENERAL">REGIMEN_GENERAL</option><option value="CONSTRUCCION_CIVIL">CONSTRUCCION_CIVIL</option><option value="REMYPE_PEQUENA">REMYPE_PEQUENA</option></select></div>
+          <div class="form-group"><label>Actividad Económica</label><input name="economic_activity" value="Servicios Industriales" /></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Registrar Empresa</button>
+      </form>
+    `);
+    document.getElementById("new-ctr-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      await API.post("/api/contractors", Object.fromEntries(new FormData(ev.target).entries()));
+      showToast("Empresa contratista registrada.");
+      App.closeModal();
+      await App.loadGlobalFilters();
+      App.refresh();
+    };
+  },
+
+  async workers(container) {
+    const f = App.getFilters();
+    const res = await API.get("/api/workers", { ...f, search: App.searchTerm, unmask: App.unmaskPii ? "1" : "0" });
+    const canAdd = ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CONTRACTOR_USER"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Gestión de Trabajadores (${res.workers.length})</h2>
+          <p>Enmascaramiento de datos personales conforme a Ley N.º 29733. Clic en un trabajador para abrir su Ficha Individual.</p>
+        </div>
+        <div class="actions-row">
+          ${App.user.role !== "CLIENT_VIEWER" ? `<button class="btn btn-outline" onclick="App.unmaskPii=!App.unmaskPii;App.refresh()">${App.unmaskPii ? "Enmascarar DNI" : "Mostrar DNI Completo"}</button>` : ""}
+          ${canAdd ? `<button class="btn btn-primary" onclick="ViewsAdmin.openNewWorkerModal()">+ Registrar Trabajador</button>` : ""}
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>DNI</th><th>Apellidos y Nombres</th><th>Empresa</th><th>Cargo</th><th>Régimen</th><th>Pensión</th><th>Ingreso</th><th class="text-right">Básico</th><th>Hallazgos</th><th>Estado</th></tr></thead>
+            <tbody>
+              ${res.workers.map(w => `
+                <tr style="cursor:pointer;" onclick="ViewsAdmin.openWorkerDossier('${w.id}')">
+                  <td class="mono">${esc(w.dni_display)}</td>
+                  <td><strong>${esc(w.full_name)}</strong></td>
+                  <td>${esc(w.contractor_name)}</td>
+                  <td>${esc(w.position)}</td>
+                  <td>${esc(w.labor_regime)}</td>
+                  <td>${esc(w.pension_system)}</td>
+                  <td>${fmtDatePE(w.hire_date)}</td>
+                  <td class="text-right mono">${esc(w.base_salary_display)}</td>
+                  <td>${w.open_findings_count > 0 ? `<span class="badge badge-red">${w.open_findings_count}</span>` : '<span class="badge badge-green">0</span>'}</td>
+                  <td>${badgeStatus(w.status)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async openWorkerDossier(workerId) {
+    const d = await API.get(`/api/workers/${workerId}/dossier`);
+    const w = d.worker;
+    App.openDrawer(`Ficha Individual del Trabajador – ${w.full_name}`, `
+      <div class="card" style="padding:12px;">
+        <div><strong>${esc(w.full_name)}</strong> ${badgeStatus(w.status)}</div>
+        <div class="muted">DNI: <span class="mono">${esc(w.dni)}</span> · Empresa: ${esc(w.contractor_name)} · Proyecto: ${esc(w.project_name)}</div>
+        <div class="muted">Cargo: ${esc(w.position)} · Régimen: ${esc(w.labor_regime)} · Pensión: ${esc(w.pension_system)} · Ingreso: ${fmtDatePE(w.hire_date)}</div>
+        <div class="muted">Alta T-Registro: ${fmtDatePE(w.t_registro_alta_date)} · Baja: ${fmtDatePE(w.t_registro_baja_date)}</div>
+      </div>
+      <h4>Hallazgos Laborales (${d.findings.length})</h4>
+      ${d.findings.length ? d.findings.map(fi => `
+        <div class="card" style="padding:10px;">
+          <strong>${esc(fi.code)}</strong> (${esc(fi.period_code)}) ${badgeCriticality(fi.criticality)} ${badgeStatus(fi.status)}
+          <div style="font-size:12px;margin-top:4px;">${esc(fi.description)}</div>
+          <div class="muted" style="font-size:11px;">Pendiente: ${fmtPEN(fi.contingency_pending)}</div>
+        </div>`).join("") : '<p class="muted">Sin hallazgos registrados.</p>'}
+      <h4>Papel de Trabajo Reciente (${d.workpapers.length})</h4>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Periodo</th><th>Concepto</th><th class="text-right">Declarado</th><th class="text-right">Recalc.</th><th>Resultado</th></tr></thead>
+          <tbody>
+            ${d.workpapers.slice(0, 14).map(wp => `<tr><td>${esc(wp.period_code)}</td><td>${esc(wp.concept_name)}</td><td class="text-right mono">${fmtPEN(wp.declared_amount)}</td><td class="text-right mono">${fmtPEN(wp.recalculated_amount)}</td><td>${badgeStatus(wp.result)}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    `);
+  },
+
+  async openNewWorkerModal() {
+    const ctRes = await API.get("/api/contractors");
+    App.openModal("Registrar Trabajador", `
+      <form id="new-wrk-form">
+        <div class="form-group"><label>Empresa Contratista</label><select name="contractor_id">${ctRes.contractors.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}</select></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>DNI (8 dígitos)</label><input name="dni" required maxlength="8" /></div>
+          <div class="form-group"><label>Fecha de Ingreso</label><input type="date" name="hire_date" value="2027-01-15" required /></div>
+        </div>
+        <div class="form-group"><label>Apellidos y Nombres</label><input name="full_name" required /></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Cargo</label><input name="position" value="Técnico Electromecánico" /></div>
+          <div class="form-group"><label>Remuneración Básica (PEN)</label><input type="number" step="0.01" name="base_salary" value="2600.00" /></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Régimen</label><select name="labor_regime"><option value="REGIMEN_GENERAL">REGIMEN_GENERAL</option><option value="CONSTRUCCION_CIVIL">CONSTRUCCION_CIVIL</option><option value="REMYPE_PEQUENA">REMYPE_PEQUENA</option></select></div>
+          <div class="form-group"><label>Sistema Pensionario</label><select name="pension_system"><option value="AFP_INTEGRA">AFP_INTEGRA</option><option value="AFP_PRIMA">AFP_PRIMA</option><option value="ONP">ONP</option></select></div>
+        </div>
+        <div class="form-group"><label><input type="checkbox" name="has_family_allowance" style="width:auto;margin-right:6px;" /> Aplica Asignación Familiar (10% RMV)</label></div>
+        <button type="submit" class="btn btn-primary btn-block">Registrar Trabajador</button>
+      </form>
+    `);
+    document.getElementById("new-wrk-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const form = ev.target;
+      const fd = Object.fromEntries(new FormData(form).entries());
+      fd.has_family_allowance = form.has_family_allowance.checked;
+      await API.post("/api/workers", fd);
+      showToast("Trabajador registrado en el padrón.");
+      App.closeModal();
+      App.refresh();
+    };
+  },
+
+  async periods(container) {
+    const res = await API.get("/api/periods", App.getFilters());
+    const isAdmin = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div><h2>Periodos de Supervisión (Inicial, Mensual y Cierre)</h2><p>Cada periodo habilitado instancia automáticamente los 17 requisitos documentarios y evalúa reglas de aplicabilidad</p></div>
+        <div class="actions-row">
+          ${isAdmin ? `<button class="btn btn-teal" onclick="ViewsAdmin.openReloadAuditExcelModal()">↑ Cargar / Sincronizar Excel (.xlsx)</button><button class="btn btn-primary" onclick="ViewsAdmin.openEnablePeriodModal()">+ Habilitar Nuevo Periodo</button>` : ""}
+        </div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Periodo</th><th>Tipo</th><th>Contratista</th><th>Proyecto</th><th>Límite</th><th>Reqs Conformes</th><th>Hallazgos Abiertos</th><th>Estado Periodo</th><th>Acreditación</th></tr></thead>
+            <tbody>
+              ${res.periods.map(p => `
+                <tr>
+                  <td class="mono"><strong>${esc(p.period_code)}</strong></td>
+                  <td>${esc(p.supervision_type)}</td>
+                  <td><strong>${esc(p.contractor_name)}</strong></td>
+                  <td>${esc(p.project_name)}</td>
+                  <td>${fmtDatePE(p.submission_deadline)}</td>
+                  <td class="mono">${p.reqs_conform} / ${p.reqs_applicable}</td>
+                  <td>${p.open_findings > 0 ? `<span class="badge badge-red">${p.open_findings}</span>` : '<span class="badge badge-green">0</span>'}</td>
+                  <td>${badgeStatus(p.status)}</td>
+                  <td>${badgeStatus(p.accreditation_status)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async openReloadAuditExcelModal() {
+    let permData = null;
+    try {
+      permData = await API.get("/api/audit-excel/permissions");
+    } catch (e) {
+      showToast(e.message || "No se pudieron consultar permisos.", true);
+      return;
+    }
+    const perms = permData.permissions || {};
+    if (!perms.can_sync) {
+      showToast(`Tu rol (${permData.role_label}) no tiene permisos para cargar archivos Excel.`, true);
+      return;
+    }
+    const isSuperadmin = !!perms.can_replace;
+    const isContractor = !!perms.scope_to_own_contractor;
+    const entityLabels = {
+      normative_parameters: "Parámetros Normativos",
+      contractors: "Empresas Contratistas",
+      workers: "Trabajadores",
+      supervision_periods: "Periodos de Supervisión",
+      period_requirements: "Requisitos Documentarios (17)",
+      payroll_records: "Registros de Nómina",
+      payroll_workpapers: "Papeles de Trabajo",
+      liquidations: "Liquidaciones (REQ-15)",
+      findings: "Observaciones y Hallazgos",
+      remediations: "Regularizaciones",
+    };
+
+    const allowedBadges = [
+      perms.can_sync_contractor_inputs ? '<span class="badge badge-green">✓ Hojas (contratista): Bases, Asistencia, Quinta, Declarada</span>' : "",
+      perms.can_sync_documents ? '<span class="badge badge-green">✓ Documentos (17 req.)</span>' : '<span class="badge badge-gray">✕ Documentos (solo SEYSES)</span>',
+      perms.can_sync_audit_results ? '<span class="badge badge-green">✓ Auditoría: Recálculo, Hallazgos, Liquidaciones</span>' : '<span class="badge badge-gray">✕ Hallazgos / Auditoría (solo SEYSES)</span>',
+      perms.can_sync_parameters ? '<span class="badge badge-green">✓ Parámetros / Afectaciones</span>' : '<span class="badge badge-gray">✕ Parámetros normativos (solo Coord./Admin)</span>',
+      perms.can_create_contractors ? '<span class="badge badge-green">✓ Crear empresas / periodos</span>' : '<span class="badge badge-gray">✕ Crear empresas / periodos</span>',
+    ].filter(Boolean).join(" ");
+
+    App.openModal("Cargar y Sincronizar Excel de Auditoría (.xlsx)", `
+      <form id="reload-audit-excel-form">
+        <div class="alert-banner alert-info">
+          <strong>Rol activo: ${esc(permData.role_label)}</strong><br>
+          ${esc(perms.label)}
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">${allowedBadges}</div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.downloadScopedExcel(false)">↓ Descargar Excel (filtro actual)</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="App.downloadScopedExcel(true)">↓ Descargar Excel (todos los periodos)</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Archivo Excel (.xlsx) ${isContractor ? "(obligatorio – solo se procesarán las hojas contratista de tu empresa)" : "(si se deja vacío sincroniza el archivo actual del servidor)"}</label>
+          <input type="file" id="audit-excel-file" accept=".xlsx" ${isContractor ? "required" : ""} />
+        </div>
+        ${isSuperadmin ? `
+          <div class="form-group">
+            <label>Modo de sincronización (exclusivo Superadmin)</label>
+            <select id="audit-excel-mode">
+              <option value="sync" selected>Sincronización incremental – detectar cambios y crear nuevos registros (Recomendado)</option>
+              <option value="replace">Reemplazo total – reiniciar base operativa desde este Excel</option>
+            </select>
+          </div>
+        ` : ""}
+        <button type="submit" id="excel-sync-submit-btn" class="btn btn-teal btn-block">Analizar y Sincronizar Excel</button>
+      </form>
+      <div id="excel-sync-result" class="hidden" style="margin-top:16px;"></div>
+    `);
+
+    document.getElementById("reload-audit-excel-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const btn = document.getElementById("excel-sync-submit-btn");
+      const outBox = document.getElementById("excel-sync-result");
+      const fileInput = document.getElementById("audit-excel-file");
+      const modeSel = document.getElementById("audit-excel-mode");
+      const mode = modeSel ? modeSel.value : "sync";
+
+      btn.disabled = true;
+      btn.textContent = "Procesando hojas y detectando cambios...";
+      try {
+        let res;
+        if (fileInput.files && fileInput.files.length > 0) {
+          const fd = new FormData();
+          fd.append("file", fileInput.files[0]);
+          fd.append("mode", mode);
+          res = await API.post("/api/audit-excel/sync", fd);
+        } else {
+          res = await API.post("/api/audit-excel/sync", { mode });
+        }
+        if (res.token) API.setToken(res.token);
+        const s = res.summary;
+        const t = s.totals || { created: 0, updated: 0, unchanged: 0 };
+        const byEnt = s.by_entity || {};
+        const changes = s.changes || [];
+        const notices = s.skipped_notices || [];
+
+        const rowsHtml = Object.entries(entityLabels).map(([k, lbl]) => {
+          const st = byEnt[k] || { created: 0, updated: 0, unchanged: 0 };
+          if (st.created === 0 && st.updated === 0 && st.unchanged === 0) return "";
+          return `<tr>
+            <td>${esc(lbl)}</td>
+            <td class="text-right mono">${st.created > 0 ? `<span class="badge badge-green">+${st.created}</span>` : "0"}</td>
+            <td class="text-right mono">${st.updated > 0 ? `<span class="badge badge-amber">~${st.updated}</span>` : "0"}</td>
+            <td class="text-right mono muted">${st.unchanged}</td>
+          </tr>`;
+        }).join("");
+
+        const noticesHtml = notices.length ? `
+          <div class="alert-banner alert-warning" style="margin-top:10px;">
+            <strong>Protecciones aplicadas por permisos de rol (${esc(s.role)}):</strong>
+            <ul style="margin:6px 0 0 18px;font-size:12px;">
+              ${notices.map(n => `<li>${esc(n)}</li>`).join("")}
+            </ul>
+          </div>
+        ` : "";
+
+        const changesHtml = changes.length ? `
+          <h4 style="margin:14px 0 8px;">Detalle de Cambios Detectados (${changes.length}${s.changes_truncated ? "+" : ""})</h4>
+          <div class="table-wrap" style="max-height:220px;overflow-y:auto;">
+            <table>
+              <thead><tr><th>Acción</th><th>Entidad</th><th>Clave</th><th>Detalle</th></tr></thead>
+              <tbody>
+                ${changes.map(c => `
+                  <tr>
+                    <td><span class="badge ${c.action === "CREADO" ? "badge-green" : "badge-amber"}">${esc(c.action)}</span></td>
+                    <td>${esc(entityLabels[c.entity] || c.entity)}</td>
+                    <td class="mono"><strong>${esc(c.key)}</strong></td>
+                    <td style="font-size:11.5px;">${esc(c.detail)}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        ` : `<div class="alert-banner alert-info" style="margin-top:10px;">No se detectaron cambios ni nuevos registros dentro de tu alcance permitido.</div>`;
+
+        outBox.innerHTML = `
+          <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
+            <div class="kpi-card green"><div class="kpi-label">Nuevos Creados</div><div class="kpi-value">+${t.created}</div></div>
+            <div class="kpi-card amber"><div class="kpi-label">Actualizados</div><div class="kpi-value">~${t.updated}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Sin Cambios</div><div class="kpi-value">${t.unchanged}</div></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Entidad</th><th class="text-right">Nuevos</th><th class="text-right">Modificados</th><th class="text-right">Sin cambios</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          ${noticesHtml}
+          ${changesHtml}
+          <div style="margin-top:12px;text-align:right;">
+            <button type="button" class="btn btn-primary" onclick="App.closeModal()">Cerrar y Ver Datos Actualizados</button>
+          </div>
+        `;
+        outBox.classList.remove("hidden");
+        showToast(`Sincronización completada: +${t.created} nuevos, ~${t.updated} modificados.`);
+        await App.loadGlobalFilters();
+        App.refresh();
+      } catch (e) {
+        showToast(e.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analizar y Sincronizar Excel";
+      }
+    };
+  },
+
+  async openEnablePeriodModal() {
+    const scRes = await API.get("/api/contracts");
+    App.openModal("Habilitar Periodo de Supervisión", `
+      <form id="new-per-form">
+        <div class="form-group"><label>Contrato de Servicio / Contratista</label><select name="service_contract_id" required>${scRes.contracts.map(sc => `<option value="${sc.id}">${esc(sc.contractor_name)} – ${esc(sc.contract_number)}</option>`).join("")}</select></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Periodo (AAAA-MM)</label><input name="period_code" value="2027-03" required /></div>
+          <div class="form-group"><label>Tipo de Supervisión</label><select name="supervision_type"><option value="MENSUAL">MENSUAL</option><option value="INICIAL">INICIAL</option><option value="CIERRE">CIERRE</option></select></div>
+        </div>
+        <div class="form-group"><label>Fecha Límite de Presentación</label><input type="date" name="submission_deadline" value="2027-04-05" required /></div>
+        <button type="submit" class="btn btn-primary btn-block">Habilitar Periodo e Instanciar 17 Requisitos</button>
+      </form>
+    `);
+    document.getElementById("new-per-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        await API.post("/api/periods", Object.fromEntries(new FormData(ev.target).entries()));
+        showToast("Periodo habilitado con los 17 requisitos documentarios.");
+        App.closeModal();
+        App.refresh();
+      } catch (e) { showToast(e.message, true); }
+    };
+  },
+
+  async normative(container) {
+    const res = await API.get("/api/normative");
+    const isAdmin = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    container.innerHTML = `
+      <div class="page-header">
+        <div><h2>Configuración Normativa Histórica (Legislación Laboral Peruana)</h2><p>Los cálculos históricos utilizan los parámetros verificados vigentes en el periodo evaluado. Parámetros de demo 2027 claramente identificados.</p></div>
+        <div class="actions-row">${isAdmin ? `<button class="btn btn-primary" onclick="ViewsAdmin.openNewNormativeModal()">+ Nuevo Parámetro</button>` : ""}</div>
+      </div>
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Código</th><th>Parámetro</th><th>Categoría</th><th>Valor</th><th>Vigencia</th><th>Base Normativa y Fuente</th><th>Estado</th></tr></thead>
+            <tbody>
+              ${res.parameters.map(p => `
+                <tr>
+                  <td class="mono"><strong>${esc(p.param_code)}</strong></td>
+                  <td><strong>${esc(p.name)}</strong></td>
+                  <td>${esc(p.category)}</td>
+                  <td class="mono"><strong>${esc(p.value)}</strong> <span class="muted">${esc(p.unit)}</span></td>
+                  <td>${fmtDatePE(p.valid_from)} → ${p.valid_to ? fmtDatePE(p.valid_to) : "Vigente"}</td>
+                  <td style="font-size:11.5px;">${esc(p.legal_basis)}<div class="muted">${esc(p.source)} · v${esc(p.version)}</div></td>
+                  <td>
+                    ${p.is_verified ? '<span class="badge badge-green">Verificado</span>' : '<span class="badge badge-amber">Pendiente</span>'}
+                    ${p.is_fictitious_demo ? '<div><span class="badge badge-blue" style="margin-top:3px;">Ref. Demo 2027</span></div>' : ""}
+                  </td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  openNewNormativeModal() {
+    App.openModal("Agregar Parámetro Normativo", `
+      <form id="new-norm-form">
+        <div class="form-grid-2">
+          <div class="form-group"><label>Código</label><input name="param_code" required placeholder="Ej. RMV" /></div>
+          <div class="form-group"><label>Categoría</label><input name="category" value="Remuneraciones" /></div>
+        </div>
+        <div class="form-group"><label>Nombre</label><input name="name" required /></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Valor</label><input name="value" required /></div>
+          <div class="form-group"><label>Unidad</label><select name="unit"><option value="PEN">PEN</option><option value="PORCENTAJE">PORCENTAJE</option><option value="DIAS">DIAS</option><option value="FACTOR">FACTOR</option></select></div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Vigencia Desde</label><input type="date" name="valid_from" value="2027-01-01" required /></div>
+          <div class="form-group"><label>Base Normativa</label><input name="legal_basis" required /></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Guardar Parámetro Verificado</button>
+      </form>
+    `);
+    document.getElementById("new-norm-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      await API.post("/api/normative", Object.fromEntries(new FormData(ev.target).entries()));
+      showToast("Parámetro normativo registrado en trazabilidad.");
+      App.closeModal();
+      App.refresh();
+    };
+  },
+
+  async securityAudit(container) {
+    const [logsRes, usersRes] = await Promise.all([
+      API.get("/api/audit-logs"),
+      ["SUPERADMIN", "COORDINATOR"].includes(App.user.role) ? API.get("/api/users") : Promise.resolve({ users: [] }),
+    ]);
+    const ch = logsRes.chain_integrity;
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Seguridad, Usuarios, RBAC y Trazabilidad Inmutable</h2>
+          <p>Cadena hash SHA-256 verificable · Protección de datos Ley N.º 29733 · MFA TOTP en perfiles privilegiados SEYSES</p>
+        </div>
+        <div class="actions-row">
+          <span class="badge ${ch.valid ? "badge-green" : "badge-red"}">${ch.valid ? `✓ Cadena Inmutable Íntegra (${ch.checked} registros)` : "⚠ Integridad comprometida"}</span>
+          ${App.user.role === "SUPERADMIN" ? `<button class="btn btn-primary" onclick="ViewsAdmin.openNewUserModal()">+ Crear Usuario</button>` : ""}
+        </div>
+      </div>
+
+      ${usersRes.users.length ? `
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Usuarios y Perfiles RBAC (${usersRes.users.length})</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Usuario</th><th>Correo</th><th>Rol</th><th>Alcance Empresa</th><th>MFA TOTP</th><th>Último Acceso</th></tr></thead>
+              <tbody>
+                ${usersRes.users.map(u => `
+                  <tr>
+                    <td><strong>${esc(u.full_name)}</strong></td>
+                    <td class="mono">${esc(u.email)}</td>
+                    <td><span class="badge badge-navy">${esc(u.role)}</span></td>
+                    <td>${esc(u.contractor_name || u.client_name || "Global SEYSES")}</td>
+                    <td>${u.mfa_enabled ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Opcional</span>'}</td>
+                    <td>${fmtDatePE(u.last_login_at)}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ""}
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Registro Inmutable de Auditoría (Últimos ${logsRes.logs.length} eventos)</h3></div>
+        <div class="table-wrap" style="max-height:420px;overflow-y:auto;">
+          <table>
+            <thead><tr><th>#</th><th>Fecha / Hora (Lima)</th><th>Usuario / Rol</th><th>Acción</th><th>Entidad</th><th>Motivo</th><th>Hash SHA-256</th></tr></thead>
+            <tbody>
+              ${logsRes.logs.map(l => `
+                <tr>
+                  <td class="mono">${l.seq_num}</td>
+                  <td class="mono" style="font-size:11.5px;">${esc(l.created_at.replace("T", " "))}</td>
+                  <td>${esc(l.user_email)} <span class="badge badge-gray" style="font-size:10px;">${esc(l.user_role)}</span></td>
+                  <td><strong>${esc(l.action)}</strong></td>
+                  <td class="mono" style="font-size:11px;">${esc(l.entity_type)}</td>
+                  <td>${esc(l.reason || "")}</td>
+                  <td class="mono" style="font-size:10.5px;">${esc(l.entry_hash.slice(0, 14))}...</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  },
+
+  async openNewUserModal() {
+    const [clRes, ctRes] = await Promise.all([API.get("/api/clients"), API.get("/api/contractors")]);
+    App.openModal("Crear Usuario del Sistema", `
+      <form id="new-usr-form">
+        <div class="form-grid-2">
+          <div class="form-group"><label>Correo Corporativo</label><input type="email" name="email" required /></div>
+          <div class="form-group"><label>Contraseña Inicial</label><input type="password" name="password" value="Contratista2027!" required /></div>
+        </div>
+        <div class="form-group"><label>Nombre Completo</label><input name="full_name" required /></div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label>Rol RBAC</label>
+            <select name="role">
+              <option value="CONTRACTOR_ADMIN">Administrador Contratista</option>
+              <option value="CONTRACTOR_USER">Usuario Operativo Contratista</option>
+              <option value="AUDITOR">Auditor Laboral SEYSES (MFA)</option>
+              <option value="COORDINATOR">Coordinador SEYSES (MFA)</option>
+              <option value="CLIENT_VIEWER">Cliente Principal (Statkraft)</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Cliente</label><select name="client_id">${clRes.clients.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}</select></div>
+        </div>
+        <div class="form-group">
+          <label>Empresa Contratista (obligatorio para roles contratista)</label>
+          <select name="contractor_id"><option value="">Ninguna (SEYSES / Cliente)</option>${ctRes.contractors.map(c => `<option value="${c.id}">${esc(c.business_name)}</option>`).join("")}</select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Crear Usuario</button>
+      </form>
+    `);
+    document.getElementById("new-usr-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(ev.target).entries());
+      if (!fd.contractor_id) delete fd.contractor_id;
+      try {
+        await API.post("/api/users", fd);
+        showToast("Usuario creado y auditado.");
+        App.closeModal();
+        App.refresh();
+      } catch (e) { showToast(e.message, true); }
+    };
+  },
+};

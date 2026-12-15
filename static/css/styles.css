@@ -1,0 +1,792 @@
+/* ==========================================================================
+   SEYSES Labor Compliance 360 — Identidad Visual Oficial (Brandbook 2024)
+   Paleta Principal:   #3B414E (Gris Oscuro) | #BFCED5 (Gris Azulado) | #86B5D8 (Celeste)
+   Paleta Secundaria:  #117894 (Azul Marino) | #7FC296 (Verde Sostenibilidad)
+   Tipografías:        Arial (Primaria: Títulos Bold, Textos Regular, Detalles Italic)
+                       Verdana (Secundaria: Subtítulos Bold, Textos cortos Italic)
+   Identidad Gráfica:  Líneas rectas, puntas biseladas (45°) derivadas del isotipo pluma
+   ========================================================================== */
+:root {
+  /* SEYSES Official Palette */
+  --seyses-charcoal: #3B414E;
+  --seyses-charcoal-deep: #2C313B;
+  --seyses-slate-blue: #BFCED5;
+  --seyses-sky: #86B5D8;
+  --seyses-marine: #117894;
+  --seyses-marine-dark: #0D5E75;
+  --seyses-green: #7FC296;
+  --seyses-green-dark: #2B7A4B;
+
+  /* Semantic Aliases mapped to SEYSES Brandbook */
+  --navy: var(--seyses-charcoal);
+  --navy-dark: var(--seyses-charcoal);
+  --teal: var(--seyses-marine);
+  --teal-light: var(--seyses-sky);
+
+  --bg: #F4F5F6;
+  --surface: #FFFFFF;
+  --surface-alt: #F6F8F9;
+  --surface-tint: #EEF3F6;
+  --border: #D5E0E5;
+  --border-strong: #BFCED5;
+  --text: #22262E;
+  --text-muted: #5A6373;
+
+  --green: #2B7A4B;
+  --green-bg: rgba(127, 194, 150, 0.24);
+  --amber: #B45309;
+  --amber-bg: #FEF3C7;
+  --red: #C53030;
+  --red-bg: #FEE2E2;
+  --blue: #117894;
+  --blue-bg: rgba(134, 181, 216, 0.24);
+  --gray: #5A6373;
+  --gray-bg: rgba(191, 206, 213, 0.32);
+
+  --shadow: 0 2px 10px rgba(59, 65, 78, 0.06);
+  --radius: 3px;
+  --chamfer-sm: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+  --chamfer-md: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+  --font-primary: Arial, Helvetica, sans-serif;
+  --font-secondary: Verdana, Geneva, sans-serif;
+}
+
+[data-theme="dark"] {
+  --bg: #1F232B;
+  --surface: #282D37;
+  --surface-alt: #313744;
+  --surface-tint: #353C4A;
+  --border: #434B5B;
+  --border-strong: #545E70;
+  --text: #F2F5F7;
+  --text-muted: #BFCED5;
+  --green: #7FC296;
+  --green-bg: rgba(127, 194, 150, 0.18);
+  --amber: #F59E0B;
+  --amber-bg: rgba(245, 158, 11, 0.18);
+  --red: #F87171;
+  --red-bg: rgba(248, 113, 113, 0.18);
+  --blue: #86B5D8;
+  --blue-bg: rgba(134, 181, 216, 0.18);
+  --gray: #BFCED5;
+  --gray-bg: rgba(191, 206, 213, 0.16);
+  --shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: var(--font-primary);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-primary);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.subtitle, .card-title, .nav-section, .kpi-label {
+  font-family: var(--font-secondary);
+}
+.detail-italic {
+  font-family: var(--font-secondary);
+  font-style: italic;
+}
+
+.hidden { display: none !important; }
+.muted { color: var(--text-muted); }
+.text-right { text-align: right; }
+.mono { font-family: Consolas, "Courier New", monospace; }
+
+/* SEYSES & Statkraft Official Brand Logos & Icons */
+.seyses-logo-svg { display: block; height: auto; }
+.logo-dark-only { display: none !important; }
+[data-theme="dark"] .logo-light-only { display: none !important; }
+[data-theme="dark"] .logo-dark-only { display: block !important; }
+
+.login-logo-bar {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+  margin-bottom: 22px;
+  padding: 6px 0;
+}
+.login-seyses-logo {
+  height: 68px;
+  max-width: 145px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+.login-logo-divider {
+  width: 1px;
+  height: 48px;
+  background: rgba(191, 206, 213, 0.35);
+}
+.statkraft-lockup {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.statkraft-lockup-label {
+  font-family: var(--font-secondary);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--seyses-slate-blue);
+  font-weight: 700;
+}
+.statkraft-logo-img {
+  height: 28px;
+  max-width: 130px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+.card-seyses-logo {
+  height: 40px;
+  max-width: 100px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+.sidebar-brand-wrap {
+  padding: 2px 0 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sidebar-seyses-logo {
+  height: 54px;
+  max-width: 130px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+.sidebar-header .brand-sub-tag {
+  text-align: center;
+}
+.topbar-client-badge {
+  background: transparent;
+  border-right: 1px solid var(--border-strong);
+  padding: 2px 12px 2px 2px;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 4px;
+}
+.topbar-statkraft-logo {
+  height: 22px;
+  max-width: 96px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+.seyses-icon {
+  width: 17px; height: 17px; flex-shrink: 0;
+  fill: none; stroke: currentColor; stroke-width: 1.55;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.seyses-icon-marine { stroke: var(--seyses-marine); }
+[data-theme="dark"] .seyses-icon-marine { stroke: var(--seyses-sky); }
+
+/* ==========================================================================
+   LOGIN SCREEN (Editorial Split — Brandbook Pages 1, 4, 10, 18, 29)
+   ========================================================================== */
+.login-screen {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1.28fr 1fr;
+}
+.login-left {
+  background: var(--seyses-charcoal);
+  color: #FFFFFF;
+  padding: 44px 52px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+  border-right: 4px solid var(--seyses-marine);
+}
+/* Subtle architectural chamfered watermark inspired by Brandbook Page 29 */
+.login-left::before {
+  content: "";
+  position: absolute;
+  top: -70px; right: -70px;
+  width: 340px; height: 340px;
+  border: 1px solid rgba(191, 206, 213, 0.14);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.login-left::after {
+  content: "";
+  position: absolute;
+  bottom: -90px; left: -60px;
+  width: 260px; height: 260px;
+  border: 1px solid rgba(134, 181, 216, 0.12);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.login-topbar-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid rgba(191, 206, 213, 0.25);
+  padding-bottom: 12px;
+  font-family: var(--font-secondary);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--seyses-slate-blue);
+}
+
+.brand-hero {
+  margin-top: 26px;
+  padding: 18px 0;
+  position: relative;
+  z-index: 1;
+}
+.brand-logo-wrap {
+  /* Respects Brandbook 2x protection clear-space around SEYSES logo */
+  padding: 10px 0 18px;
+}
+.brand-hero h1 {
+  margin: 0 0 8px;
+  font-family: var(--font-primary);
+  font-size: 24px;
+  font-weight: 400;
+  color: #FFFFFF;
+  letter-spacing: 0.01em;
+}
+.brand-hero h1 strong {
+  font-weight: 700;
+  color: var(--seyses-sky);
+}
+.brand-hero .subtitle {
+  margin: 0;
+  color: var(--seyses-slate-blue);
+  font-size: 12.5px;
+  max-width: 560px;
+  line-height: 1.55;
+}
+
+.hero-highlights {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 22px 0;
+  position: relative;
+  z-index: 1;
+}
+.hero-pill {
+  background: rgba(255, 255, 255, 0.05);
+  border-left: 3px solid var(--seyses-green);
+  border-top: 1px solid rgba(191, 206, 213, 0.18);
+  border-right: 1px solid rgba(191, 206, 213, 0.18);
+  border-bottom: 1px solid rgba(191, 206, 213, 0.18);
+  padding: 11px 14px;
+  font-size: 12px;
+  color: #E5ECEF;
+  clip-path: var(--chamfer-sm);
+}
+.hero-pill:nth-child(even) { border-left-color: var(--seyses-sky); }
+.hero-pill strong {
+  display: block;
+  font-family: var(--font-secondary);
+  font-size: 11.5px;
+  color: #FFFFFF;
+  margin-bottom: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.demo-accounts-box {
+  background: rgba(17, 120, 148, 0.14);
+  border: 1px solid rgba(134, 181, 216, 0.3);
+  padding: 16px;
+  position: relative;
+  z-index: 1;
+}
+.demo-accounts-box h3 {
+  margin: 0 0 10px;
+  font-family: var(--font-secondary);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--seyses-green);
+}
+.demo-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.demo-btn {
+  background: rgba(59, 65, 78, 0.72);
+  color: #FFFFFF;
+  border: 1px solid rgba(191, 206, 213, 0.28);
+  padding: 8px 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: 0.15s;
+  clip-path: var(--chamfer-sm);
+}
+.demo-btn:hover {
+  background: var(--seyses-marine);
+  border-color: var(--seyses-sky);
+}
+.demo-btn strong { display: block; font-size: 12px; font-family: var(--font-primary); }
+.demo-btn span { font-size: 10.5px; color: var(--seyses-slate-blue); font-family: var(--font-secondary); }
+
+.login-right {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px;
+  background: var(--bg);
+}
+.login-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-top: 4px solid var(--seyses-marine);
+  padding: 34px 32px;
+  box-shadow: var(--shadow);
+}
+.login-card-brand {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.login-card h2 {
+  margin: 0 0 4px;
+  color: var(--seyses-charcoal);
+  font-size: 20px;
+}
+[data-theme="dark"] .login-card h2 { color: #FFFFFF; }
+
+.mfa-box {
+  background: var(--blue-bg);
+  border-left: 3px solid var(--seyses-marine);
+  border-top: 1px solid var(--seyses-sky);
+  border-right: 1px solid var(--seyses-sky);
+  border-bottom: 1px solid var(--seyses-sky);
+  padding: 12px;
+  margin-bottom: 14px;
+}
+.mfa-hint { margin-top: 6px; font-size: 12px; color: var(--seyses-marine-dark); font-weight: 700; }
+[data-theme="dark"] .mfa-hint { color: var(--seyses-sky); }
+.login-footer-note {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-family: var(--font-secondary);
+  font-style: italic;
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* ==========================================================================
+   APP SHELL & SIDEBAR (Official SEYSES #3B414E + #117894 + #BFCED5)
+   ========================================================================== */
+.app-shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 266px;
+  flex-shrink: 0;
+  background: var(--seyses-charcoal);
+  color: #E8EFF2;
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  border-right: 1px solid rgba(191, 206, 213, 0.16);
+}
+.sidebar-header {
+  /* Generous 2x clear-space padding around official SEYSES logo */
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid rgba(191, 206, 213, 0.2);
+}
+.brand-sub-tag {
+  margin-top: 7px;
+  font-family: var(--font-secondary);
+  font-size: 10px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--seyses-sky);
+}
+
+.sidebar-nav { flex: 1; padding: 10px 12px 22px; }
+.nav-section {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--seyses-slate-blue);
+  opacity: 0.78;
+  margin: 15px 8px 6px;
+  font-weight: 700;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: none;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: #DCE5EA;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  font-family: var(--font-primary);
+  font-size: 12.8px;
+  transition: 0.14s;
+  margin-bottom: 2px;
+}
+.nav-item .seyses-icon { stroke: var(--seyses-sky); opacity: 0.85; }
+.nav-item:hover {
+  background: rgba(191, 206, 213, 0.11);
+  color: #FFFFFF;
+}
+.nav-item.active {
+  background: var(--seyses-marine);
+  border-left-color: var(--seyses-green);
+  color: #FFFFFF;
+  font-weight: 700;
+  clip-path: var(--chamfer-sm);
+}
+.nav-item.active .seyses-icon { stroke: #FFFFFF; opacity: 1; }
+
+.sidebar-footer {
+  padding: 12px 18px;
+  border-top: 1px solid rgba(191, 206, 213, 0.18);
+  font-family: var(--font-secondary);
+  font-size: 10.5px;
+  color: var(--seyses-slate-blue);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.brand-palette-dots { display: flex; gap: 4px; }
+.brand-palette-dots span { width: 8px; height: 8px; display: inline-block; }
+
+.main-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border-strong);
+  padding: 10px 22px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  flex-wrap: wrap;
+}
+.topbar-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-filters select, .global-search {
+  background: var(--surface-alt);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  font-family: var(--font-primary);
+  font-size: 12.5px;
+  max-width: 190px;
+}
+.topbar-filters select:focus, .global-search:focus {
+  outline: none;
+  border-color: var(--seyses-marine);
+  box-shadow: 0 0 0 2px rgba(134, 181, 216, 0.35);
+}
+.global-search { width: 195px; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
+.user-pill {
+  display: flex; align-items: center; gap: 10px;
+  padding-left: 12px; border-left: 1px solid var(--border-strong);
+}
+.user-info { display: flex; flex-direction: column; line-height: 1.25; text-align: right; }
+.user-info strong { font-size: 12.5px; font-family: var(--font-primary); }
+.user-info span { font-size: 10.5px; color: var(--seyses-marine); font-family: var(--font-secondary); font-weight: 700; }
+[data-theme="dark"] .user-info span { color: var(--seyses-sky); }
+
+.icon-btn {
+  background: var(--surface-alt);
+  color: var(--seyses-marine);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+[data-theme="dark"] .icon-btn { color: var(--seyses-sky); }
+.icon-btn:hover { border-color: var(--seyses-marine); background: var(--surface-tint); }
+.mobile-menu-btn { display: none; }
+.notif-badge {
+  position: absolute; top: -5px; right: -5px; background: var(--red); color: #FFF;
+  border-radius: 2px; font-size: 10px; font-weight: 700; padding: 1px 5px;
+}
+
+.content-area { padding: 22px 26px 40px; flex: 1; }
+
+/* ==========================================================================
+   HEADERS, KPI CARDS (Chamfered Brand Accent), & EDITORIAL CONTAINERS
+   ========================================================================== */
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-strong);
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.page-header h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-primary);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--seyses-charcoal);
+}
+[data-theme="dark"] .page-header h2 { color: #FFFFFF; }
+.page-header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-family: var(--font-secondary);
+  font-size: 12px;
+}
+.actions-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(198px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--seyses-charcoal);
+  border-radius: var(--radius);
+  padding: 15px 16px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.14s, border-color 0.14s;
+}
+/* Subtle geometric corner bevel accent (Brandbook Page 29) */
+.kpi-card::after {
+  content: "";
+  position: absolute;
+  top: 0; right: 0;
+  width: 0; height: 0;
+  border-style: solid;
+  border-width: 0 12px 12px 0;
+  border-color: transparent var(--bg) transparent transparent;
+}
+.kpi-card:hover { transform: translateY(-2px); border-color: var(--seyses-marine); }
+.kpi-card.teal { border-left-color: var(--seyses-marine); }
+.kpi-card.green { border-left-color: var(--seyses-green); }
+.kpi-card.amber { border-left-color: var(--amber); }
+.kpi-card.red { border-left-color: var(--red); }
+.kpi-card.blue { border-left-color: var(--seyses-sky); }
+
+.kpi-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+.kpi-value {
+  font-family: var(--font-primary);
+  font-size: 22px;
+  font-weight: 700;
+  margin: 6px 0 3px;
+  color: var(--seyses-charcoal);
+}
+[data-theme="dark"] .kpi-value { color: #FFFFFF; }
+.kpi-sub { font-size: 11.5px; color: var(--text-muted); }
+
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  margin-bottom: 16px;
+}
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.card-title {
+  margin: 0;
+  font-family: var(--font-secondary);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--seyses-charcoal);
+}
+[data-theme="dark"] .card-title { color: #FFFFFF; }
+
+/* TABLES */
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+table { width: 100%; border-collapse: collapse; font-size: 12.6px; }
+th {
+  background: var(--surface-tint);
+  color: var(--seyses-charcoal);
+  font-family: var(--font-secondary);
+  font-weight: 700;
+  text-align: left;
+  padding: 9px 10px;
+  border-bottom: 2px solid var(--seyses-slate-blue);
+  white-space: nowrap;
+  font-size: 10.8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+[data-theme="dark"] th { color: var(--seyses-slate-blue); border-bottom-color: var(--border-strong); }
+td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+tr:last-child td { border-bottom: none; }
+tbody tr:hover { background: var(--surface-alt); }
+a { color: var(--seyses-marine); text-decoration: none; }
+a:hover { text-decoration: underline; }
+[data-theme="dark"] a { color: var(--seyses-sky); }
+
+/* BADGES & TRAFFIC LIGHTS (Harmonized with SEYSES Palette) */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+  border-radius: 2px; font-family: var(--font-secondary); font-size: 10.5px; font-weight: 700; white-space: nowrap;
+}
+.badge-green { background: var(--green-bg); color: var(--green); border: 1px solid rgba(127, 194, 150, 0.55); }
+.badge-amber { background: var(--amber-bg); color: var(--amber); border: 1px solid rgba(217, 119, 6, 0.35); }
+.badge-red { background: var(--red-bg); color: var(--red); border: 1px solid rgba(197, 48, 48, 0.35); }
+.badge-blue { background: var(--blue-bg); color: var(--blue); border: 1px solid rgba(134, 181, 216, 0.55); }
+.badge-gray { background: var(--gray-bg); color: var(--gray); border: 1px solid var(--border); }
+.badge-navy { background: var(--seyses-charcoal); color: #FFFFFF; }
+
+.matrix-cell-btn {
+  width: 100%; border: none; border-radius: 2px; padding: 6px 8px;
+  font-family: var(--font-secondary); font-size: 11px; font-weight: 700; cursor: pointer; text-align: center; transition: 0.14s;
+}
+.matrix-cell-btn:hover { filter: brightness(0.95); transform: scale(1.01); }
+.light-GREEN { background: var(--green-bg); color: var(--green); border-left: 3px solid var(--seyses-green); }
+.light-AMBER { background: var(--amber-bg); color: var(--amber); border-left: 3px solid #D97706; }
+.light-RED { background: var(--red-bg); color: var(--red); border-left: 3px solid var(--red); }
+.light-BLUE { background: var(--blue-bg); color: var(--blue); border-left: 3px solid var(--seyses-marine); }
+.light-GRAY_NA { background: var(--gray-bg); color: var(--gray); border: 1px dashed var(--border-strong); }
+.light-GRAY_PEND, .light-GRAY { background: var(--surface-alt); color: var(--text-muted); border: 1px solid var(--border); }
+
+/* BUTTONS (Chamfered Brand Style) */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 7px 14px; border-radius: var(--radius); border: 1px solid transparent;
+  font-family: var(--font-primary); font-size: 12.5px; font-weight: 700; cursor: pointer; transition: 0.15s;
+}
+.btn-primary { background: var(--seyses-charcoal); color: #FFFFFF; clip-path: var(--chamfer-sm); }
+.btn-primary:hover { background: var(--seyses-marine); }
+.btn-teal { background: var(--seyses-marine); color: #FFFFFF; clip-path: var(--chamfer-sm); }
+.btn-teal:hover { background: var(--seyses-marine-dark); }
+.btn-outline { background: var(--surface); color: var(--seyses-charcoal); border-color: var(--border-strong); }
+[data-theme="dark"] .btn-outline { color: var(--text); }
+.btn-outline:hover { border-color: var(--seyses-marine); color: var(--seyses-marine); background: var(--surface-tint); }
+.btn-danger { background: var(--red); color: #FFFFFF; clip-path: var(--chamfer-sm); }
+.btn-ghost { background: transparent; color: var(--text-muted); }
+.btn-ghost:hover { color: var(--red); }
+.btn-sm { padding: 4px 10px; font-size: 11.5px; }
+.btn-block { width: 100%; padding: 10px; }
+
+.form-group { margin-bottom: 12px; }
+.form-group label { display: block; font-family: var(--font-secondary); font-size: 11.5px; font-weight: 700; margin-bottom: 4px; color: var(--text); }
+.form-group input, .form-group select, .form-group textarea {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface-alt); color: var(--text); font-family: var(--font-primary); font-size: 13px;
+}
+.form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+  outline: none; border-color: var(--seyses-marine);
+  box-shadow: 0 0 0 2px rgba(134, 181, 216, 0.35);
+}
+.form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+.alert-banner {
+  padding: 10px 14px; border-radius: var(--radius); margin-bottom: 14px; font-size: 12.5px;
+  display: flex; align-items: center; gap: 10px;
+}
+.alert-warning { background: var(--amber-bg); color: #92400E; border-left: 4px solid #D97706; }
+.alert-info { background: var(--blue-bg); color: var(--seyses-marine-dark); border-left: 4px solid var(--seyses-marine); }
+[data-theme="dark"] .alert-info { color: var(--seyses-sky); }
+.alert-error { background: var(--red-bg); color: var(--red); border-left: 4px solid var(--red); padding: 8px 12px; margin-bottom: 10px; font-size: 12.5px; }
+.alert-success { background: var(--green-bg); color: var(--green); border-left: 4px solid var(--seyses-green); }
+
+/* DRAWER & MODAL */
+.drawer-backdrop, .modal-backdrop {
+  position: fixed; inset: 0; background: rgba(59, 65, 78, 0.62); z-index: 50;
+}
+.side-drawer {
+  position: fixed; top: 0; right: 0; width: min(630px, 94vw); height: 100vh;
+  background: var(--surface); z-index: 60; box-shadow: -6px 0 30px rgba(0, 0, 0, 0.25);
+  border-left: 3px solid var(--seyses-marine);
+  display: flex; flex-direction: column;
+}
+.drawer-header, .modal-header {
+  padding: 16px 20px; border-bottom: 1px solid var(--border-strong);
+  background: var(--surface-tint);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.drawer-header h3, .modal-header h3 { margin: 0; font-size: 15.5px; font-family: var(--font-primary); color: var(--seyses-charcoal); }
+[data-theme="dark"] .drawer-header h3, [data-theme="dark"] .modal-header h3 { color: #FFFFFF; }
+.drawer-body, .modal-body { padding: 18px 20px; overflow-y: auto; flex: 1; }
+
+.modal-backdrop { display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal-box {
+  background: var(--surface); border-radius: var(--radius); width: min(620px, 96vw);
+  border-top: 4px solid var(--seyses-marine);
+  max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3);
+}
+
+/* TOAST */
+.toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
+.toast {
+  background: var(--seyses-charcoal); color: #FFFFFF; padding: 11px 16px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28); font-size: 13px;
+  border-left: 4px solid var(--seyses-green);
+  clip-path: var(--chamfer-sm);
+}
+.toast.error { border-left-color: var(--red); }
+
+.progress-track { height: 7px; background: var(--border); border-radius: 1px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--seyses-marine); }
+
+.demo-strip { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.demo-chip {
+  padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font-family: var(--font-secondary);
+  font-size: 11.5px; font-weight: 700; cursor: pointer;
+}
+.demo-chip.active, .demo-chip:hover {
+  background: var(--seyses-charcoal); color: #FFFFFF; border-color: var(--seyses-charcoal);
+}
+
+@media (max-width: 980px) {
+  .login-screen { grid-template-columns: 1fr; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+  .sidebar { position: fixed; left: -275px; z-index: 40; transition: 0.2s; }
+  .sidebar.open { left: 0; }
+  .mobile-menu-btn { display: inline-flex; }
+}

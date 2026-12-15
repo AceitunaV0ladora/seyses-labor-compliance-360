@@ -1,0 +1,64 @@
+version: "3.9"
+
+services:
+  app:
+    build: .
+    container_name: seyses-labor-compliance-360
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env.example
+    environment:
+      - TZ=America/Lima
+      - APP_HOST=0.0.0.0
+      - APP_PORT=8080
+    volumes:
+      - ./storage:/app/storage
+      - seyses_db_data:/app/data
+    depends_on:
+      - postgres
+      - minio
+      - redis
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: seyses-postgres
+    environment:
+      POSTGRES_DB: seyses_compliance
+      POSTGRES_USER: seyses
+      POSTGRES_PASSWORD: change_me_in_prod
+      TZ: America/Lima
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations/001_initial_postgres.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: seyses-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: seyses_minio_admin
+      MINIO_ROOT_PASSWORD: change_me_in_prod
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: seyses-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+volumes:
+  seyses_db_data:
+  postgres_data:
+  minio_data:
+  redis_data:

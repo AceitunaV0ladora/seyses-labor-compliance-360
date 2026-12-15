@@ -1,0 +1,16 @@
+.git/
+.gitignore
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+seyses_compliance.db
+seyses_compliance.db-wal
+seyses_compliance.db-shm
+db/
+storage/
+.env
+data/upload_*.xlsx
+data/auditor_*.xlsx
+tests/
+*.bat

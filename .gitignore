@@ -1,0 +1,24 @@
+# Python bytecode & virtualenvs
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Local runtime DB, uploaded documents & secrets (rebuilt cleanly from Excel on startup)
+seyses_compliance.db
+seyses_compliance.db-wal
+seyses_compliance.db-shm
+db/
+storage/
+.env
+
+# Scoped user/contractor Excel uploads (keep canonical data/Auditoria_Laboral_2027_Revision_Integral.xlsx!)
+data/upload_*.xlsx
+data/auditor_*.xlsx
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

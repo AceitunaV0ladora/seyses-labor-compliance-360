@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: seyses-labor-compliance-360
+    runtime: docker
+    plan: free
+    envVars:
+      - key: APP_HOST
+        value: "0.0.0.0"
+      - key: TZ
+        value: "America/Lima"
+      - key: SQLITE_PATH
+        value: "/app/db/seyses_compliance.db"
+      - key: LOCAL_STORAGE_DIR
+        value: "/app/storage"
+      - key: AUDIT_EXCEL_PATH
+        value: "/app/data/Auditoria_Laboral_2027_Revision_Integral.xlsx"
+      - key: SESSION_SECRET
+        generateValue: true

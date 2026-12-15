@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es-PE" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SEYSES Labor Compliance 360 | Supervisión y Acreditación Laboral</title>
+  <link rel="icon" type="image/png" href="/static/img/logo-seyses-dark.png?v=3" />
+  <link rel="stylesheet" href="/static/css/styles.css?v=4" />
+</head>
+<body>
+  <!-- LOGIN SCREEN (Identidad Visual Oficial SEYSES Brandbook 2024) -->
+  <div id="login-screen" class="login-screen">
+    <div class="login-left">
+      <div class="login-topbar-meta">
+        <span>SEYSES PERÚ · ENERGÍA RENOVABLE &amp; CUMPLIMIENTO</span>
+        <span>LABOR COMPLIANCE 360</span>
+      </div>
+
+      <div class="brand-hero">
+        <div class="login-logo-bar">
+          <img src="/static/img/logo-seyses-white.png?v=3" alt="SEYSES" class="login-seyses-logo" height="68" />
+          <div class="login-logo-divider"></div>
+          <div class="statkraft-lockup">
+            <span class="statkraft-lockup-label">Cliente Principal</span>
+            <img src="/static/img/logo-statkraft-dark.png?v=3" alt="Statkraft Perú" class="statkraft-logo-img" height="28" />
+          </div>
+        </div>
+        <h1>Plataforma Integral <strong>Labor Compliance 360</strong></h1>
+        <p class="subtitle">Gestión y supervisión técnica de obligaciones laborales para proyectos de energía renovable, protegiendo el bienestar de los trabajadores con precisión, transparencia y sostenibilidad.</p>
+      </div>
+
+      <div class="hero-highlights">
+        <div class="hero-pill"><strong>17 Requisitos Exclusivos</strong>Matriz Documentaria Oficial (REQ-01 a REQ-17)</div>
+        <div class="hero-pill"><strong>Auditoría Determinística</strong>Recálculo Decimal en PEN (S/) y 19 Cruces Automáticos</div>
+        <div class="hero-pill"><strong>Multi-Tenant Seguro</strong>Aislamiento por Empresa, MFA TOTP y Ley N.º 29733</div>
+        <div class="hero-pill"><strong>Fuente Excel Integral</strong>Statkraft Perú · Ene–Mar 2027 (3 Contratistas · 15 Trabajadores)</div>
+      </div>
+
+      <div class="demo-accounts-box">
+        <h3>Acceso Rápido a Perfiles Demo</h3>
+        <div class="demo-grid" id="demo-quick-buttons"></div>
+      </div>
+    </div>
+
+    <div class="login-right">
+      <div class="login-card">
+        <div class="login-card-brand">
+          <img src="/static/img/logo-seyses-dark.png?v=3" alt="SEYSES" class="card-seyses-logo logo-light-only" height="40" />
+          <img src="/static/img/logo-seyses-white.png?v=3" alt="SEYSES" class="card-seyses-logo logo-dark-only" height="40" />
+          <span class="badge badge-blue">PERÚ · PEN</span>
+        </div>
+        <h2>Iniciar Sesión</h2>
+        <p class="muted detail-italic" style="margin-top:0;margin-bottom:18px;font-size:12px;">Acceso autenticado para supervisión, empresas contratistas y cliente principal</p>
+        <form id="login-form">
+          <div class="form-group">
+            <label for="login-email">Correo Corporativo</label>
+            <input type="email" id="login-email" required placeholder="usuario@empresa.pe" autocomplete="username" />
+          </div>
+          <div class="form-group">
+            <label for="login-password">Contraseña</label>
+            <input type="password" id="login-password" required placeholder="••••••••••" autocomplete="current-password" />
+          </div>
+          <div id="mfa-box" class="mfa-box hidden">
+            <label for="login-mfa">Código MFA TOTP (6 dígitos)</label>
+            <input type="text" id="login-mfa" maxlength="6" placeholder="000000" />
+            <div id="mfa-demo-hint" class="mfa-hint"></div>
+          </div>
+          <div id="login-error" class="alert-error hidden"></div>
+          <button type="submit" class="btn btn-teal btn-block" id="login-submit-btn">Ingresar a la Plataforma</button>
+        </form>
+        <div class="login-footer-note">
+          Zona Horaria: America/Lima · Moneda: PEN (S/) · Protección de Datos: Ley N.º 29733
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-brand-wrap">
+          <img src="/static/img/logo-seyses-white.png?v=3" alt="SEYSES" class="sidebar-seyses-logo" height="54" />
+        </div>
+        <div class="brand-sub-tag">Labor Compliance 360</div>
+      </div>
+      <nav class="sidebar-nav" id="sidebar-nav"></nav>
+      <div class="sidebar-footer">
+        <span>SEYSES PERÚ · PEN</span>
+        <div class="brand-palette-dots" title="Identidad Oficial SEYSES">
+          <span style="background:#BFCED5;"></span>
+          <span style="background:#86B5D8;"></span>
+          <span style="background:#117894;"></span>
+          <span style="background:#7FC296;"></span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-filters">
+          <button class="icon-btn mobile-menu-btn" id="toggle-sidebar-btn" title="Menú">
+            <svg class="seyses-icon" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="topbar-client-badge" title="Cliente Principal: Statkraft Perú">
+            <img src="/static/img/logo-statkraft-light.png?v=3" alt="Statkraft" class="topbar-statkraft-logo logo-light-only" height="22" />
+            <img src="/static/img/logo-statkraft-dark.png?v=3" alt="Statkraft" class="topbar-statkraft-logo logo-dark-only" height="22" />
+          </div>
+          <select id="filter-client" title="Cliente Principal"><option value="">Todos los Clientes</option></select>
+          <select id="filter-project" title="Proyecto"><option value="">Todos los Proyectos</option></select>
+          <select id="filter-contractor" title="Contratista / Subcontratista"><option value="">Todas las Contratistas</option></select>
+          <select id="filter-period" title="Periodo de Supervisión">
+            <option value="">Todos los Periodos (Ene–Mar 2027)</option>
+            <option value="2027-03" selected>Marzo 2027 (2027-03)</option>
+            <option value="2027-02">Febrero 2027 (2027-02)</option>
+            <option value="2027-01">Enero 2027 (2027-01)</option>
+          </select>
+          <input type="search" id="global-search" class="global-search" placeholder="Buscar DNI, hallazgo, empresa..." />
+        </div>
+        <div class="topbar-actions">
+          <button class="btn btn-outline btn-sm" id="topbar-excel-export-btn" title="Descargar libro Excel (.xlsx) con los datos de tu alcance y filtros actuales">
+            ↓ Descargar Excel
+          </button>
+          <button class="btn btn-teal btn-sm hidden" id="topbar-excel-sync-btn" title="Cargar Excel (.xlsx) y sincronizar cambios o nuevos registros">
+            ↑ Cargar Excel (.xlsx)
+          </button>
+          <button class="icon-btn" id="theme-toggle-btn" title="Alternar Modo Claro / Oscuro">
+            <svg class="seyses-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+          </button>
+          <button class="icon-btn notif-btn" id="notif-toggle-btn" title="Notificaciones">
+            <svg class="seyses-icon" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span id="notif-badge" class="notif-badge hidden">0</span>
+          </button>
+          <div class="user-pill">
+            <div class="user-info">
+              <strong id="user-name-label">—</strong>
+              <span id="user-role-label">—</span>
+            </div>
+            <button class="btn btn-outline btn-sm" id="logout-btn">Salir</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content-area" id="main-content">
+        <div class="loading-box muted">Cargando plataforma SEYSES Labor Compliance 360...</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- SLIDE-OVER DRAWER -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden"></div>
+  <aside id="side-drawer" class="side-drawer hidden">
+    <div class="drawer-header">
+      <h3 id="drawer-title">Detalle</h3>
+      <button class="icon-btn" id="drawer-close-btn">✕</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <!-- MODAL -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">Acción</h3>
+        <button class="icon-btn" id="modal-close-btn">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/static/js/api.js?v=5"></script>
+  <script src="/static/js/charts.js?v=5"></script>
+  <script src="/static/js/views_dashboards.js?v=5"></script>
+  <script src="/static/js/views_audit.js?v=5"></script>
+  <script src="/static/js/views_admin.js?v=5"></script>
+  <script src="/static/js/app.js?v=5"></script>
+</body>
+</html>
