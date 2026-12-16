@@ -640,10 +640,14 @@ const ViewsAdmin = {
       return;
     }
     const perms = permData.permissions || {};
+    const cloudInfo = permData.cloud_persistence || {};
     if (!perms.can_sync) {
       showToast(`Tu rol (${permData.role_label}) no tiene permisos para cargar archivos Excel.`, true);
       return;
     }
+    const cloudBadge = cloudInfo.enabled
+      ? `<span class="badge badge-green" title="Respaldo automático en ${esc(cloudInfo.repo || "")}@${esc(cloudInfo.branch || "")}">☁ Persistencia en la nube ACTIVA</span>`
+      : `<span class="badge badge-gray" title="Los datos se guardan en disco local. En Render Free configure CLOUD_BACKUP_TOKEN para persistencia permanente.">💾 Solo disco local</span>`;
     const isSuperadmin = !!perms.can_replace;
     const isContractor = !!perms.scope_to_own_contractor;
     const entityLabels = {
@@ -672,7 +676,7 @@ const ViewsAdmin = {
         <div class="alert-banner alert-info">
           <strong>Rol activo: ${esc(permData.role_label)}</strong><br>
           ${esc(perms.label)}
-          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">${allowedBadges}</div>
+          <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;">${allowedBadges} ${cloudBadge}</div>
           <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-outline btn-sm" onclick="App.downloadScopedExcel(false)">↓ Descargar Excel (filtro actual)</button>
             <button type="button" class="btn btn-outline btn-sm" onclick="App.downloadScopedExcel(true)">↓ Descargar Excel (todos los periodos)</button>
@@ -743,6 +747,13 @@ const ViewsAdmin = {
           </div>
         ` : "";
 
+        const cb = res.cloud_backup || {};
+        const cloudResultHtml = cb.enabled
+          ? (cb.saved
+              ? `<div class="alert-banner alert-success" style="margin-top:10px;">☁ <strong>Guardado permanente en la nube:</strong> ${esc(cb.message || "Snapshot respaldado correctamente.")}</div>`
+              : `<div class="alert-banner alert-warning" style="margin-top:10px;">⚠ <strong>Aviso de respaldo en la nube:</strong> ${esc(cb.message || "No se pudo respaldar en la nube.")}</div>`)
+          : "";
+
         const changesHtml = changes.length ? `
           <h4 style="margin:14px 0 8px;">Detalle de Cambios Detectados (${changes.length}${s.changes_truncated ? "+" : ""})</h4>
           <div class="table-wrap" style="max-height:220px;overflow-y:auto;">
@@ -762,6 +773,7 @@ const ViewsAdmin = {
         ` : `<div class="alert-banner alert-info" style="margin-top:10px;">No se detectaron cambios ni nuevos registros dentro de tu alcance permitido.</div>`;
 
         outBox.innerHTML = `
+          ${cloudResultHtml}
           <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
             <div class="kpi-card green"><div class="kpi-label">Nuevos Creados</div><div class="kpi-value">+${t.created}</div></div>
             <div class="kpi-card amber"><div class="kpi-label">Actualizados</div><div class="kpi-value">~${t.updated}</div></div>

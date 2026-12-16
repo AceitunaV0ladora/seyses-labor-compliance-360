@@ -1,6 +1,7 @@
 """Modular REST API for SEYSES Labor Compliance 360 (All 19 Functional Modules + Strict Multi-Tenant RBAC)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
@@ -24,6 +25,11 @@ from app.config import (
     now_iso,
 )
 from app.db import Database, new_id
+from app.engines.cloud_persistence import (
+    backup_db_to_cloud,
+    get_cloud_persistence_status,
+    schedule_cloud_backup,
+)
 from app.engines.crosscheck_engine import run_period_cross_checks
 from app.engines.excel_exporter import export_audit_workbook_bytes
 from app.engines.excel_loader import (
@@ -2076,7 +2082,26 @@ async def handle_audit_excel_permissions(request: web.Request) -> web.Response:
     """Return exact Excel sync & file upload permissions for the authenticated user's role."""
     user = _require_auth(request)
     perms = get_role_sync_permissions(user["role"])
-    return _json({"role": user["role"], "role_label": ROLES.get(user["role"], user["role"]), "permissions": perms})
+    return _json({
+        "role": user["role"],
+        "role_label": ROLES.get(user["role"], user["role"]),
+        "permissions": perms,
+        "cloud_persistence": get_cloud_persistence_status(),
+    })
+
+
+async def handle_persistence_status(request: web.Request) -> web.Response:
+    """Return cloud persistence status (never exposes secrets)."""
+    _require_auth(request, {"SUPERADMIN", "COORDINATOR", "AUDITOR"})
+    return _json({"cloud_persistence": get_cloud_persistence_status()})
+
+
+async def handle_persistence_backup(request: web.Request) -> web.Response:
+    """Trigger an immediate cloud snapshot backup (Superadmin / Coordinator)."""
+    user = _require_auth(request, {"SUPERADMIN", "COORDINATOR"})
+    db: Database = request.app["db"]
+    res = await asyncio.to_thread(backup_db_to_cloud, db.db_path, f"manual:{user['role']}")
+    return _json({"cloud_backup": res, "cloud_persistence": get_cloud_persistence_status()})
 
 
 async def handle_export_audit_excel(request: web.Request) -> web.Response:
@@ -2180,7 +2205,8 @@ async def handle_reload_audit_excel(request: web.Request) -> web.Response:
         new_token = None
         if reloaded_user:
             new_token, _ = create_session(db, reloaded_user["id"], True, _ip(request), request.headers.get("User-Agent", ""))
-        return _json({"synced": True, "reloaded": True, "summary": summary, "token": new_token})
+        cloud_backup = await asyncio.to_thread(backup_db_to_cloud, db.db_path, f"excel_replace:{user['role']}")
+        return _json({"synced": True, "reloaded": True, "summary": summary, "token": new_token, "cloud_backup": cloud_backup})
 
     try:
         summary = sync_audit_workbook_into_db(
@@ -2197,7 +2223,8 @@ async def handle_reload_audit_excel(request: web.Request) -> web.Response:
     except Exception as exc:
         return _err(f"Error al sincronizar el libro Excel: {exc}", 400)
 
-    return _json({"synced": True, "reloaded": False, "summary": summary})
+    cloud_backup = await asyncio.to_thread(backup_db_to_cloud, db.db_path, f"excel_sync:{user['role']}")
+    return _json({"synced": True, "reloaded": False, "summary": summary, "cloud_backup": cloud_backup})
 
 
 async def handle_openapi_docs(request: web.Request) -> web.Response:
@@ -2238,8 +2265,27 @@ async def _no_cache_static_middleware(request: web.Request, handler):
     return resp
 
 
+@web.middleware
+async def _cloud_persistence_middleware(request: web.Request, handler):
+    resp = await handler(request)
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and resp.status < 400
+        and request.path.startswith("/api/")
+        and not request.path.startswith("/api/auth/")
+        and request.path not in ("/api/audit-excel/sync", "/api/audit-excel/reload", "/api/system/persistence/backup")
+    ):
+        db: Database | None = request.app.get("db")
+        if db is not None:
+            schedule_cloud_backup(db.db_path, reason=f"{request.method} {request.path}")
+    return resp
+
+
 def create_app(db: Database) -> web.Application:
-    app = web.Application(client_max_size=30 * 1024 * 1024, middlewares=[_no_cache_static_middleware])
+    app = web.Application(
+        client_max_size=30 * 1024 * 1024,
+        middlewares=[_no_cache_static_middleware, _cloud_persistence_middleware],
+    )
     app["db"] = db
 
     # Auth & Users
@@ -2322,6 +2368,8 @@ def create_app(db: Database) -> web.Application:
     app.router.add_get("/api/audit-excel/export", handle_export_audit_excel)
     app.router.add_post("/api/audit-excel/sync", handle_reload_audit_excel)
     app.router.add_post("/api/audit-excel/reload", handle_reload_audit_excel)
+    app.router.add_get("/api/system/persistence", handle_persistence_status)
+    app.router.add_post("/api/system/persistence/backup", handle_persistence_backup)
     app.router.add_get("/api/docs", handle_openapi_docs)
 
     # Static SPA assets

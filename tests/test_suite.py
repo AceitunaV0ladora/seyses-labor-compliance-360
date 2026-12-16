@@ -116,6 +116,66 @@ class UnitComplianceTests(unittest.TestCase):
         self.assertEqual(r_crit["criticality"], "CRITICO")
         self.assertIn("Statkraft", r_crit["supervision_action"])
 
+    def test_cloud_persistence_snapshot_and_mocked_github_roundtrip(self):
+        import os
+        from unittest import mock
+        from app.engines import cloud_persistence as cp
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_db = Path(tmp) / "src.db"
+            dst_db = Path(tmp) / "dst.db"
+            db = Database(src_db)
+            db.init_schema()
+            db.execute(
+                "INSERT INTO users (id, email, full_name, password_hash, password_salt, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                ("u1", "admin@seyses.pe", "Admin Test", "hash", "salt123", "SUPERADMIN", "2027-01-01T00:00:00-05:00", "2027-01-01T00:00:00-05:00"),
+            )
+
+            # 1. WAL-safe snapshot + verified restore
+            gz = cp.create_sqlite_gz_snapshot(src_db)
+            self.assertGreater(len(gz), 50)
+            self.assertTrue(cp.restore_sqlite_gz_snapshot(gz, dst_db))
+            restored = Database(dst_db).fetch_one("SELECT email FROM users WHERE id = 'u1'")
+            self.assertEqual(restored["email"], "admin@seyses.pe")
+
+            # 2. Mocked GitHub backup + restore flow (orphan branch)
+            stored_blob: dict[str, bytes] = {}
+
+            def fake_gh(method, url, token, payload=None, accept="application/vnd.github+json", timeout=25):
+                if method == "POST" and url.endswith("/git/blobs"):
+                    import base64
+                    stored_blob["gz"] = base64.b64decode(payload["content"])
+                    return 201, b'{"sha":"blob123"}'
+                if method == "POST" and url.endswith("/git/trees"):
+                    return 201, b'{"sha":"tree123"}'
+                if method == "POST" and url.endswith("/git/commits"):
+                    self.assertEqual(payload["parents"], [])
+                    return 201, b'{"sha":"commit123"}'
+                if method == "PATCH" and "/git/refs/heads/" in url:
+                    return 404, b'{"message":"Not Found"}'
+                if method == "POST" and url.endswith("/git/refs"):
+                    return 201, b'{"ref":"refs/heads/data-state"}'
+                if method == "GET" and "/contents/" in url:
+                    return 200, stored_blob["gz"]
+                raise AssertionError(f"Unexpected call: {method} {url}")
+
+            env_override = {
+                "CLOUD_BACKUP_TOKEN": "ghp_test_token_123",
+                "CLOUD_BACKUP_REPO": "AceitunaV0ladora/seyses-labor-compliance-360",
+                "CLOUD_BACKUP_BRANCH": "data-state",
+                "CLOUD_BACKUP_PATH": "state/seyses_compliance.db.gz",
+            }
+            with mock.patch.dict(os.environ, env_override, clear=False), mock.patch.object(cp, "_gh_request", side_effect=fake_gh):
+                b_res = cp.backup_db_to_cloud(src_db, reason="unit_test")
+                self.assertTrue(b_res["enabled"])
+                self.assertTrue(b_res["saved"])
+
+                cold_db = Path(tmp) / "cold_start.db"
+                r_res = cp.restore_db_from_cloud(cold_db)
+                self.assertTrue(r_res["restored"])
+                u = Database(cold_db).fetch_one("SELECT full_name FROM users WHERE id = 'u1'")
+                self.assertEqual(u["full_name"], "Admin Test")
+
 
 class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
     @classmethod

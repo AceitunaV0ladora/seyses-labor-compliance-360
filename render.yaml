@@ -14,5 +14,13 @@ services:
         value: "/app/storage"
       - key: AUDIT_EXCEL_PATH
         value: "/app/data/Auditoria_Laboral_2027_Revision_Integral.xlsx"
+      - key: CLOUD_BACKUP_REPO
+        value: "AceitunaV0ladora/seyses-labor-compliance-360"
+      - key: CLOUD_BACKUP_BRANCH
+        value: "data-state"
+      - key: CLOUD_BACKUP_PATH
+        value: "state/seyses_compliance.db.gz"
+      - key: CLOUD_BACKUP_TOKEN
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
