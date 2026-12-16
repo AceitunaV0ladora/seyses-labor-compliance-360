@@ -33,10 +33,10 @@ const ViewsDashboards = {
           <div class="kpi-value">${esc(g.cumplimiento_documental.display)}</div>
           <div class="kpi-sub">${g.reqs_conform} conformes · ${g.reqs_observed} observados · ${g.reqs_pending} pend.</div>
         </div>
-        <div class="kpi-card blue" onclick="App.navigate('validation_matrix')">
-          <div class="kpi-label">Cumplimiento Laboral</div>
+        <div class="kpi-card blue" onclick="App.navigate('validation_matrix')" title="Fórmula: Conceptos económicos conformes / Conceptos económicos exigibles × 100 (Base: 30 conceptos de nómina)">
+          <div class="kpi-label">Cumplimiento Laboral (30 Conceptos)</div>
           <div class="kpi-value">${esc(g.cumplimiento_laboral.display)}</div>
-          <div class="kpi-sub">Cobertura evaluación: ${esc(g.cobertura_evaluacion.display)}</div>
+          <div class="kpi-sub">${g.econ_concepts_conform} / ${g.econ_concepts_applicable} conceptos econ. conformes · ${g.econ_concepts_na} NA</div>
         </div>
         <div class="kpi-card" onclick="App.navigate('workers')">
           <div class="kpi-label">Trabajadores Supervisados</div>
@@ -154,6 +154,52 @@ const ViewsDashboards = {
           </div>
         </div>
       </div>
+
+      ${ch.economic_concepts_matrix && ch.economic_concepts_matrix.length ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Matriz de 30 Conceptos Económicos de Nómina — Cumplimiento Laboral</h3>
+              <span class="muted" style="font-size:11.5px;">Fórmula: <strong>Conceptos económicos conformes (${g.econ_concepts_conform}) / Conceptos económicos exigibles (${g.econ_concepts_applicable}) × 100 = ${esc(g.cumplimiento_laboral.display)}</strong></span>
+            </div>
+            <span class="badge badge-blue">Base: 30 Conceptos Excel</span>
+          </div>
+          <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th><th>KPI</th>
+                  <th class="text-right">Exigibles</th><th class="text-right">Conformes</th>
+                  <th class="text-right">Observados</th><th class="text-right">NA</th>
+                  <th class="text-right">% Cumplim.</th><th class="text-right">Diferencia (PEN)</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${ch.economic_concepts_matrix.map(ec => {
+                  const pctBadge = ec.exigible_count === 0
+                    ? `<span class="badge badge-gray">NA</span>`
+                    : (ec.non_conform_count === 0
+                        ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
+                        : `<span class="badge ${ec.compliance_pct >= 60 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`);
+                  return `
+                    <tr>
+                      <td class="mono"><strong>${ec.seq}</strong></td>
+                      <td><strong>${esc(ec.name)}</strong> <span class="mono muted" style="font-size:10.5px;">(${esc(ec.req)})</span></td>
+                      <td><span class="badge badge-gray">${esc(ec.nature)}</span></td>
+                      <td class="mono">${esc(ec.kpi_flag)}</td>
+                      <td class="text-right mono">${ec.exigible_count}</td>
+                      <td class="text-right mono" style="color:var(--green);"><strong>${ec.conform_count}</strong></td>
+                      <td class="text-right mono" style="color:${ec.non_conform_count > 0 ? "var(--red)" : "inherit"};"><strong>${ec.non_conform_count}</strong></td>
+                      <td class="text-right mono muted">${ec.na_count}</td>
+                      <td class="text-right">${pctBadge}</td>
+                      <td class="text-right mono">${Number(ec.economic_difference) > 0 ? `<strong>${fmtPEN(ec.economic_difference)}</strong>` : fmtPEN(0)}</td>
+                    </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ""}
     `;
 
     container.querySelectorAll("#chart-req-bars [data-chart-click]").forEach(el => {

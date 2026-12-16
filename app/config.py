@@ -19,7 +19,7 @@ STATIC_DIR = BASE_DIR / "static"
 STORAGE_DIR = Path(os.environ.get("LOCAL_STORAGE_DIR", str(BASE_DIR / "storage")))
 DB_PATH = Path(os.environ.get("SQLITE_PATH", str(BASE_DIR / "seyses_compliance.db")))
 AUDIT_EXCEL_PATH = Path(
-    os.environ.get("AUDIT_EXCEL_PATH", str(DATA_DIR / "Auditoria_Laboral_2027_Revision_Integral.xlsx"))
+    os.environ.get("AUDIT_EXCEL_PATH", str(DATA_DIR / "Auditoria_Laboral_2027_Enero_Abril.xlsx"))
 )
 
 _cloud_port = os.environ.get("PORT")

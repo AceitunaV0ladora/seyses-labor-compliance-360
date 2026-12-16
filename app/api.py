@@ -2162,7 +2162,7 @@ async def handle_reload_audit_excel(request: web.Request) -> web.Response:
     if ctype.startswith("multipart/"):
         reader = await request.multipart()
         raw_bytes = b""
-        filename = "Auditoria_Laboral_2027_Revision_Integral.xlsx"
+        filename = "Auditoria_Laboral_2027_Enero_Abril.xlsx"
         async for part in reader:
             if part.name == "mode" and not part.filename:
                 mode = (await part.text()).strip().lower() or "sync"

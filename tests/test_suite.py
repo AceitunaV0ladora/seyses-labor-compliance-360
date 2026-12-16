@@ -256,31 +256,30 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
 
         presp = await self.client.get("/api/periods", headers=hdrs)
         pdata = await presp.json()
-        self.assertEqual(len(pdata["periods"]), 9)
-        self.assertEqual({p["period_code"] for p in pdata["periods"]}, {"2027-01", "2027-02", "2027-03"})
+        self.assertEqual(len(pdata["periods"]), 12)
+        self.assertEqual({p["period_code"] for p in pdata["periods"]}, {"2027-01", "2027-02", "2027-03", "2027-04"})
 
         fresp = await self.client.get("/api/findings", headers=hdrs)
         fdata = await fresp.json()
-        self.assertEqual(len(fdata["findings"]), 97)
+        self.assertEqual(len(fdata["findings"]), 116)
 
-        # Verify exact economic reconciliation against Excel 'Resumen Riesgo Historico' & 'Resumen Control Laboral'
+        # Verify exact economic reconciliation & 30-concept labor compliance against Enero-Abril 2027 Excel
         dash_all = await (await self.client.get("/api/dashboards/executive", headers=hdrs)).json()
-        self.assertEqual(dash_all["economic"]["contingency_confirmed"], "3862.36")
-        self.assertEqual(dash_all["economic"]["contingency_regularized"], "173.50")
-        self.assertEqual(dash_all["economic"]["contingency_pending"], "3688.86")
+        self.assertEqual(dash_all["economic"]["contingency_confirmed"], "12718.93")
+        self.assertEqual(dash_all["economic"]["contingency_regularized"], "1540.39")
+        self.assertEqual(dash_all["economic"]["contingency_pending"], "11178.54")
+        self.assertEqual(len(dash_all["charts"]["economic_concepts_matrix"]), 30)
+        self.assertEqual(dash_all["general"]["econ_concepts_applicable"], 252)
+        self.assertEqual(dash_all["general"]["econ_concepts_conform"], 180)
+        self.assertEqual(dash_all["general"]["cumplimiento_laboral"]["display"], "71.4%")
 
-        dash_jan = await (await self.client.get("/api/dashboards/executive?period_code=2027-01", headers=hdrs)).json()
-        self.assertEqual(dash_jan["economic"]["contingency_confirmed"], "999.00")
-        self.assertEqual(dash_jan["economic"]["contingency_regularized"], "173.50")
-        self.assertEqual(dash_jan["economic"]["contingency_pending"], "825.50")
-
-        dash_feb = await (await self.client.get("/api/dashboards/executive?period_code=2027-02", headers=hdrs)).json()
-        self.assertEqual(dash_feb["economic"]["contingency_confirmed"], "1518.43")
-        self.assertEqual(dash_feb["economic"]["contingency_pending"], "1518.43")
-
-        dash_mar = await (await self.client.get("/api/dashboards/executive?period_code=2027-03", headers=hdrs)).json()
-        self.assertEqual(dash_mar["economic"]["contingency_confirmed"], "1344.93")
-        self.assertEqual(dash_mar["economic"]["contingency_pending"], "1344.93")
+        dash_apr = await (await self.client.get("/api/dashboards/executive?period_code=2027-04", headers=hdrs)).json()
+        self.assertEqual(dash_apr["economic"]["contingency_confirmed"], "9895.43")
+        self.assertEqual(dash_apr["economic"]["contingency_regularized"], "1366.89")
+        self.assertEqual(dash_apr["economic"]["contingency_pending"], "8528.54")
+        self.assertEqual(dash_apr["general"]["econ_concepts_applicable"], 63)
+        self.assertEqual(dash_apr["general"]["econ_concepts_conform"], 38)
+        self.assertEqual(dash_apr["general"]["cumplimiento_laboral"]["display"], "60.3%")
 
         # Verify audit log hash-chain integrity
         self.assertTrue(verify_audit_chain(self.db)["valid"])

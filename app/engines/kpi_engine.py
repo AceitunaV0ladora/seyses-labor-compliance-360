@@ -4,6 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from app.catalog import ECONOMIC_CONCEPTS_30
 from app.config import dec, money_str, now_iso
 from app.db import Database
 from app.engines.risk_engine import RISK_LEVEL_BY_CODE, build_risk_matrix_5x5
@@ -129,6 +130,8 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
                 "workers_registered": 0, "workers_evaluated": 0, "workers_affected": 0,
                 "reqs_applicable": 0, "reqs_submitted": 0, "reqs_pending": 0,
                 "reqs_observed": 0, "reqs_conform": 0, "reqs_not_applicable": 0,
+                "econ_concepts_total": 0, "econ_concepts_applicable": 0,
+                "econ_concepts_conform": 0, "econ_concepts_non_conform": 0, "econ_concepts_na": 0,
                 "avance_documental": empty_pct, "cumplimiento_documental": empty_pct,
                 "cumplimiento_laboral": empty_pct, "cobertura_evaluacion": empty_pct,
                 "cobertura_trabajadores": empty_pct, "tasa_subsanacion": empty_pct,
@@ -147,6 +150,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
                 "contingencies_by_concept": [], "remediation_status": [],
                 "affected_workers_by_type": [], "risk_matrix": [],
                 "risk_matrix_5x5": build_risk_matrix_5x5([]),
+                "economic_concepts_matrix": [],
             },
         }
 
@@ -190,14 +194,22 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
     reqs_observed = sum(1 for r in applicable_prs if r["doc_status"] in ("OBSERVADO", "SUBSANACION_PRESENTADA"))
     reqs_conform = sum(1 for r in applicable_prs if r["doc_status"] == "CONFORME")
 
-    # Validation Controls (evaluations)
+    # Validation Controls (30 Economic Payroll Concepts ECON-01..30 + Documentary VAL-*)
     eval_rows = db.fetch_all(
-        f"SELECT * FROM validation_evaluations WHERE period_id IN ({ph})",
+        f"""SELECT ve.*, vc.criterion_code, vc.validation_type, vc.evaluated_concept, vc.labor_category
+            FROM validation_evaluations ve
+            JOIN validation_criteria vc ON vc.id = ve.criterion_id
+            WHERE ve.period_id IN ({ph})""",
         tuple(period_ids),
     )
-    app_evals = [e for e in eval_rows if e["result"] != "NO_APLICABLE"]
+    econ_evals = [e for e in eval_rows if e["validation_type"] == "NOMINA_ECONOMICA"]
+    # Formula oficial % Cumplimiento Laboral = Conceptos económicos conformes / Conceptos económicos exigibles × 100
+    target_evals = econ_evals if econ_evals else eval_rows
+    app_evals = [e for e in target_evals if e["result"] != "NO_APLICABLE"]
     conclusive_evals = [e for e in app_evals if e["result"] in ("CONFORME", "NO_CONFORME")]
     conform_evals = [e for e in conclusive_evals if e["result"] == "CONFORME"]
+    econ_non_conform = sum(1 for e in conclusive_evals if e["result"] == "NO_CONFORME")
+    econ_na = sum(1 for e in target_evals if e["result"] == "NO_APLICABLE")
     controls_pending = sum(1 for e in app_evals if e["result"] in ("PENDIENTE_EVALUACION", "REQUIERE_REVISION_ESPECIALIZADA"))
     controls_insufficient = sum(1 for e in app_evals if e["result"] == "INFORMACION_INSUFICIENTE")
 
@@ -298,7 +310,18 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
     for pcode, pids in sorted(by_month.items()):
         mph = ",".join("?" for _ in pids)
         m_prs = db.fetch_all(f"SELECT * FROM period_requirements WHERE period_id IN ({mph}) AND is_applicable = 1", tuple(pids))
-        m_evs = db.fetch_all(f"SELECT * FROM validation_evaluations WHERE period_id IN ({mph}) AND result IN ('CONFORME','NO_CONFORME')", tuple(pids))
+        m_evs_econ = db.fetch_all(
+            f"""SELECT ve.result
+                FROM validation_evaluations ve
+                JOIN validation_criteria vc ON vc.id = ve.criterion_id
+                WHERE ve.period_id IN ({mph}) AND vc.validation_type = 'NOMINA_ECONOMICA'
+                  AND ve.result IN ('CONFORME','NO_CONFORME')""",
+            tuple(pids),
+        )
+        m_evs = m_evs_econ if m_evs_econ else db.fetch_all(
+            f"SELECT result FROM validation_evaluations WHERE period_id IN ({mph}) AND result IN ('CONFORME','NO_CONFORME')",
+            tuple(pids),
+        )
         m_finds = db.fetch_all(f"SELECT * FROM findings WHERE period_id IN ({mph})", tuple(pids))
         m_econ = compute_deduplicated_contingencies(m_finds)
         m_doc = _safe_pct(sum(1 for r in m_prs if r["doc_status"] == "CONFORME"), len(m_prs))
@@ -366,6 +389,36 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         })
     risk_matrix_5x5 = build_risk_matrix_5x5(findings)
 
+    # 8. Matrix of the 30 Economic Payroll Concepts (ECON-01..ECON-30)
+    econ_by_code: dict[str, list[dict[str, Any]]] = {}
+    for ev in econ_evals:
+        econ_by_code.setdefault(ev["criterion_code"], []).append(ev)
+    economic_concepts_matrix = []
+    for ec in ECONOMIC_CONCEPTS_30:
+        evs = econ_by_code.get(ec["code"], [])
+        c_conf = sum(1 for e in evs if e["result"] == "CONFORME")
+        c_nc = sum(1 for e in evs if e["result"] == "NO_CONFORME")
+        c_na = sum(1 for e in evs if e["result"] == "NO_APLICABLE")
+        c_exig = c_conf + c_nc
+        pct = _safe_pct(c_conf, c_exig)
+        diff_tot = sum((dec(e.get("economic_difference")) for e in evs), Decimal("0.00"))
+        economic_concepts_matrix.append({
+            "seq": ec["seq"],
+            "code": ec["code"],
+            "name": ec["name"],
+            "excel_name": ec["excel_name"],
+            "nature": ec["nature"],
+            "kpi_flag": ec["kpi_flag"],
+            "req": ec["req"],
+            "exigible_count": c_exig,
+            "conform_count": c_conf,
+            "non_conform_count": c_nc,
+            "na_count": c_na,
+            "compliance_pct": pct["value"],
+            "compliance_display": pct["display"],
+            "economic_difference": money_str(diff_tot),
+        })
+
     return {
         "general": {
             "contractors_registered": contractors_registered,
@@ -379,6 +432,11 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "reqs_observed": reqs_observed,
             "reqs_conform": reqs_conform,
             "reqs_not_applicable": len(na_prs),
+            "econ_concepts_total": len(target_evals),
+            "econ_concepts_applicable": len(app_evals),
+            "econ_concepts_conform": len(conform_evals),
+            "econ_concepts_non_conform": econ_non_conform,
+            "econ_concepts_na": econ_na,
             "avance_documental": avance_doc,
             "cumplimiento_documental": cump_doc,
             "cumplimiento_laboral": cump_lab,
@@ -413,6 +471,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "affected_workers_by_type": affected_workers_by_type,
             "risk_matrix": risk_matrix,
             "risk_matrix_5x5": risk_matrix_5x5,
+            "economic_concepts_matrix": economic_concepts_matrix,
         },
     }
 

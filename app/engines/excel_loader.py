@@ -21,7 +21,12 @@ from typing import Any
 
 import openpyxl
 
-from app.catalog import initialize_period_requirements, seed_master_catalogs
+from app.catalog import (
+    ECONOMIC_CONCEPT_BY_CODE,
+    ECONOMIC_CONCEPT_BY_NAME,
+    initialize_period_requirements,
+    seed_master_catalogs,
+)
 from app.config import AUDIT_EXCEL_PATH, dec, dec_raw, money_str, now_iso
 from app.db import Database, new_id
 from app.engines.crosscheck_engine import run_period_cross_checks
@@ -1958,6 +1963,31 @@ def sync_audit_workbook_into_db(
                 tracker.created("remediations", hid, f"Regularización acreditada S/ {reg_amt:.2f}")
                 affected_periods.add((emp, pcode))
 
+    # Build per-(emp, pcode, econ_code) summary from Observaciones for the 30 economic payroll concepts
+    econ_obs_stats: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for o in obs_rows_eff:
+        emp_o = _clean_str(o.get("Empresa"))
+        pcode_o = _clean_str(o.get("Periodo"))
+        conc_o = _clean_str(o.get("Concepto")).lower()
+        ec_meta = ECONOMIC_CONCEPT_BY_NAME.get(conc_o)
+        if not ec_meta or not emp_o or not pcode_o:
+            continue
+        est_o = _clean_str(o.get("Estado")).upper()
+        decl_o = _num_dec(o.get("Declarado"))
+        esp_o = _num_dec(o.get("Esperado"))
+        diff_o = _num_dec(o.get("Diferencia"))
+        pot_o = _num_dec(o.get("Potencial a regularizar"))
+        inv_o = _num_dec(o.get("Diferencia inversa"))
+        k = (emp_o, pcode_o, ec_meta["code"])
+        st = econ_obs_stats.setdefault(
+            k, {"active": 0, "non_conform": 0, "diff_sum": Decimal("0.00")}
+        )
+        if abs(decl_o) > Decimal("0.00") or abs(esp_o) > Decimal("0.00") or abs(diff_o) > Decimal("0.00") or est_o != "CONFORME":
+            st["active"] += 1
+            if est_o != "CONFORME":
+                st["non_conform"] += 1
+                st["diff_sum"] += pot_o if pot_o > Decimal("0.00") else (inv_o if inv_o > Decimal("0.00") else abs(diff_o))
+
     # 11. REFRESH CROSS-CHECKS, VALIDATION EVALUATIONS & ACCREDITATION ON AFFECTED PERIODS (SEYSES audit roles only)
     periods_to_refresh = (
         (affected_periods if not is_initial_seed else set(period_map.keys()))
@@ -1973,35 +2003,54 @@ def sync_audit_workbook_into_db(
         run_period_cross_checks(db, pid, auditor_id)
 
         pr_map = {r["requirement_code"]: r for r in db.fetch_all("SELECT * FROM period_requirements WHERE period_id = ?", (pid,))}
-        # Refresh validation_evaluations for this period
+        # Refresh validation_evaluations for this period (both 30 ECON-* payroll concepts + VAL-* controls)
         with db.session() as conn:
             conn.execute("DELETE FROM validation_evaluations WHERE period_id = ?", (pid,))
             for cr in criteria:
                 rc = cr["requirement_code"]
                 pr = pr_map[rc]
-                open_on_req = any(st != "CERRADO" for st in findings_by_period_req.get((pid, rc), []))
-                if not pr["is_applicable"]:
-                    res = "NO_APLICABLE"
-                elif pr["doc_status"] in ("OBSERVADO", "VENCIDO") or open_on_req:
-                    res = "NO_CONFORME"
-                elif pr["doc_status"] == "PENDIENTE":
-                    res = "INFORMACION_INSUFICIENTE"
+                ccode = cr["criterion_code"]
+                econ_diff_str = "0.00"
+                if ccode in ECONOMIC_CONCEPT_BY_CODE:
+                    ec_meta = ECONOMIC_CONCEPT_BY_CODE[ccode]
+                    st = econ_obs_stats.get((emp, pcode, ccode))
+                    if not st or st["active"] == 0:
+                        res = "NO_APLICABLE"
+                        obs_txt = f"Sin movimiento económico en {ec_meta['name']} ({emp} – {pcode})."
+                    elif st["non_conform"] > 0:
+                        res = "NO_CONFORME"
+                        econ_diff_str = money_str(st["diff_sum"])
+                        obs_txt = f"{st['non_conform']}/{st['active']} trabajador(es) con observación en {ec_meta['name']} (Dif. S/ {econ_diff_str})."
+                    else:
+                        res = "CONFORME"
+                        obs_txt = f"{st['active']} trabajador(es) evaluados conformes en {ec_meta['name']} ({emp} – {pcode})."
                 else:
-                    res = "CONFORME"
+                    open_on_req = any(st != "CERRADO" for st in findings_by_period_req.get((pid, rc), []))
+                    if not pr["is_applicable"]:
+                        res = "NO_APLICABLE"
+                    elif pr["doc_status"] in ("OBSERVADO", "VENCIDO") or open_on_req:
+                        res = "NO_CONFORME"
+                    elif pr["doc_status"] == "PENDIENTE":
+                        res = "INFORMACION_INSUFICIENTE"
+                    else:
+                        res = "CONFORME"
+                    obs_txt = f"Evaluación técnica {cr['evaluated_concept']} ({emp} – {pcode}, fuente Excel)"
                 conn.execute(
                     """INSERT INTO validation_evaluations
                        (id, period_id, period_requirement_id, criterion_id, result, economic_difference,
                         observation, evaluator_id, evaluated_at, criterion_version, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, '0.00', ?, ?, ?, '1.0', ?, ?)""",
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         new_id(),
                         pid,
                         pr["id"],
                         cr["id"],
                         res,
-                        f"Evaluación técnica {cr['evaluated_concept']} ({emp} – {pcode}, fuente Excel)",
+                        econ_diff_str,
+                        obs_txt,
                         auditor_id,
                         now if res in ("CONFORME", "NO_CONFORME") else None,
+                        cr["version"] or "1.0",
                         now,
                         now,
                     ),

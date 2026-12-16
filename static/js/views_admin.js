@@ -130,22 +130,32 @@ const ViewsAdmin = {
   async validationMatrix(container) {
     const res = await API.get("/api/validation-criteria");
     const isAdmin = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
+    const activeTab = App.viewParams.tab || "econ30";
+    const econList = res.criteria.filter(c => c.validation_type === "NOMINA_ECONOMICA");
+    const valList = res.criteria.filter(c => c.validation_type !== "NOMINA_ECONOMICA");
+    const shown = activeTab === "econ30" ? econList : (activeTab === "doc" ? valList : res.criteria);
+
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h2>Matriz Interna de Validaciones Laborales SEYSES (${res.criteria.length} Controles)</h2>
-          <p>Todos los criterios se vinculan estrictamente a los 17 requisitos documentarios (REQ-01 a REQ-17). Compatible con importación desde Excel SEYSES.</p>
+          <h2>Matriz Interna de Validaciones Laborales SEYSES (${shown.length} Controles)</h2>
+          <p>Base oficial de <strong>30 conceptos económicos de nómina</strong> (% Cumplimiento Laboral = Conceptos conformes / Conceptos exigibles × 100) + controles documentales vinculados a REQ-01..REQ-17.</p>
         </div>
         <div class="actions-row">
           ${isAdmin ? `<button class="btn btn-teal" onclick="ViewsAdmin.openImportExcelModal()">Importar Matriz Maestra Excel (.xlsx)</button>` : ""}
         </div>
+      </div>
+      <div class="demo-strip">
+        <button class="demo-chip ${activeTab === "econ30" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30'})">30 Conceptos Económicos de Nómina (${econList.length})</button>
+        <button class="demo-chip ${activeTab === "doc" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'doc'})">Controles Documentales y Cruces (${valList.length})</button>
+        <button class="demo-chip ${activeTab === "all" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'all'})">Todos (${res.criteria.length})</button>
       </div>
       <div class="card">
         <div class="table-wrap">
           <table>
             <thead><tr><th>Req.</th><th>Código</th><th>Categoría</th><th>Obligación y Concepto</th><th>Base Normativa</th><th>Fórmula / Método</th><th>Tipo</th><th>Criticidad</th><th>Versión</th></tr></thead>
             <tbody>
-              ${res.criteria.map(c => `
+              ${shown.map(c => `
                 <tr>
                   <td class="mono"><strong>${esc(c.requirement_code)}</strong></td>
                   <td class="mono">${esc(c.criterion_code)}</td>

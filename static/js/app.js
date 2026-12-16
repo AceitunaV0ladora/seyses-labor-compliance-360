@@ -3,9 +3,9 @@ const DEMO_USERS = [
   { label: "Superadmin SEYSES (MFA)", email: "admin@seyses.pe", pass: "Seyses2027!", tag: "Control Total" },
   { label: "Auditor Laboral SEYSES (MFA)", email: "auditor@seyses.pe", pass: "Seyses2027!", tag: "Auditoría & Cruces" },
   { label: "Cliente: Statkraft Perú", email: "ejecutivo@statkraft.pe", pass: "Statkraft2027!", tag: "Dashboard Ejecutivo" },
-  { label: "Contratista: Alfa", email: "admin@alfa.pe", pass: "Contratista2027!", tag: "FICTICIO-1 · Ene–Mar" },
-  { label: "Contratista: Beta", email: "admin@beta.pe", pass: "Contratista2027!", tag: "FICTICIO-2 · Ene–Mar" },
-  { label: "Contratista: Gamma", email: "admin@gamma.pe", pass: "Contratista2027!", tag: "FICTICIO-3 · Ene–Mar" },
+  { label: "Contratista: Alfa", email: "admin@alfa.pe", pass: "Contratista2027!", tag: "FICTICIO-1 · Ene–Abr" },
+  { label: "Contratista: Beta", email: "admin@beta.pe", pass: "Contratista2027!", tag: "FICTICIO-2 · Ene–Abr" },
+  { label: "Contratista: Gamma", email: "admin@gamma.pe", pass: "Contratista2027!", tag: "FICTICIO-3 · Ene–Abr" },
 ];
 
 /* Official SEYSES Brandbook 2024 Thin-Line SVG Iconography (Pages 30-31) */
