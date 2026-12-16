@@ -41,7 +41,7 @@ const NAV_MENU = [
   ]},
   { section: "Auditoría Laboral", items: [
     { id: "documents", label: "Gestión Documental & OCR", icon: SEYSES_ICONS.doc, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CONTRACTOR_USER"] },
-    { id: "validation_matrix", label: "Matriz Interna Controles", icon: SEYSES_ICONS.checklist, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR"] },
+    { id: "validation_matrix", label: "Cumplimiento Laboral (30)", icon: SEYSES_ICONS.checklist, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CLIENT_VIEWER"] },
     { id: "payroll_audit", label: "Auditoría Nómina (19 cols)", icon: SEYSES_ICONS.calc, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CLIENT_VIEWER"] },
     { id: "liquidations", label: "Liquidaciones (REQ-15)", icon: SEYSES_ICONS.scale, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN"] },
     { id: "cross_checks", label: "Cruce Información (19)", icon: SEYSES_ICONS.link, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR"] },

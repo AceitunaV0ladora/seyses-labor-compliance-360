@@ -642,15 +642,24 @@ const ViewsAudit = {
       <div class="card">
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Hallazgo</th><th>Contratista / Periodo</th><th>Concepto</th><th>Fecha Pres.</th><th>Descargo del Contratista</th><th class="text-right">Monto Acreditado</th><th>Reevaluación SEYSES</th><th>Acción</th></tr></thead>
+            <thead><tr><th>Hallazgo</th><th>Contratista / Periodo</th><th>Concepto</th><th>Fecha Pres.</th><th>Fecha Subsanación</th><th>Descargo del Contratista</th><th class="text-right">Monto Acreditado</th><th>Reevaluación SEYSES</th><th>Acción</th></tr></thead>
             <tbody>
-              ${res.remediations.length ? res.remediations.map(r => `
+              ${res.remediations.length ? res.remediations.map(r => {
+                const isApproved = ["APROBADA", "APROBADA_PARCIAL"].includes(r.review_status);
+                const subDateRaw = r.reviewed_at || r.finding_closed_at;
+                const subDateHtml = isApproved && subDateRaw
+                  ? `<strong style="color:var(--green);">${fmtDatePE(subDateRaw)}</strong>`
+                  : (r.review_status === "PENDIENTE_REEVALUACION"
+                      ? `<span class="badge badge-amber">Pendiente</span>`
+                      : `<span class="muted">No subsanado</span>${r.reviewed_at ? `<div class="muted" style="font-size:10.5px;">Rev: ${fmtDatePE(r.reviewed_at)}</div>` : ""}`);
+                return `
                 <tr>
                   <td class="mono"><strong>${esc(r.finding_code)}</strong><br><span class="muted">${esc(r.requirement_code)}</span></td>
                   <td>${esc(r.contractor_name)}<br><span class="muted">${esc(r.period_code)}</span></td>
                   <td>${esc(r.labor_concept)} ${badgeCriticality(r.criticality)}</td>
                   <td>${fmtDatePE(r.submitted_at)}</td>
-                  <td style="max-width:260px;">${esc(r.contractor_comment)}</td>
+                  <td>${subDateHtml}</td>
+                  <td style="max-width:240px;">${esc(r.contractor_comment)}</td>
                   <td class="text-right mono">Reclamado: ${fmtPEN(r.claimed_regularized_amount)}<br><strong>Aprobado: ${fmtPEN(r.approved_regularized_amount)}</strong></td>
                   <td>${badgeStatus(r.review_status)}<div class="muted" style="font-size:11px;">${esc(r.reviewer_comment || "")}</div></td>
                   <td>
@@ -658,7 +667,8 @@ const ViewsAudit = {
                       ? `<button class="btn btn-teal btn-sm" onclick="ViewsAudit.openReviewRemediationModal('${r.id}', '${esc(r.finding_code)}', '${r.claimed_regularized_amount}')">Reevaluar</button>`
                       : '<span class="muted">Procesada</span>'}
                   </td>
-                </tr>`).join("") : '<tr><td colspan="8" class="muted" style="text-align:center;padding:18px;">Sin subsanaciones registradas en este filtro.</td></tr>'}
+                </tr>`;
+              }).join("") : '<tr><td colspan="9" class="muted" style="text-align:center;padding:18px;">Sin subsanaciones registradas en este filtro.</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -700,7 +710,10 @@ const ViewsAudit = {
             <option value="ESCALADA">Escalar Caso al Coordinador / Cliente</option>
           </select>
         </div>
-        <div class="form-group"><label>Importe Regularizado Acreditado (PEN)</label><input type="number" step="0.01" name="approved_regularized_amount" value="${claimedAmt || "0.00"}" /></div>
+        <div class="form-grid-2">
+          <div class="form-group"><label>Importe Regularizado Acreditado (PEN)</label><input type="number" step="0.01" name="approved_regularized_amount" value="${claimedAmt || "0.00"}" /></div>
+          <div class="form-group"><label>Fecha de Subsanación</label><input type="date" name="remediation_date" value="${new Date().toISOString().slice(0, 10)}" /></div>
+        </div>
         <div class="form-group"><label>Comentario Técnico del Auditor</label><textarea name="reviewer_comment" rows="3" required placeholder="Resultado de comparación de versiones y validación de pago..."></textarea></div>
         <button type="submit" class="btn btn-teal btn-block">Registrar Decisión y Recalcular Dashboard</button>
       </form>

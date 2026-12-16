@@ -4,7 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from app.catalog import ECONOMIC_CONCEPTS_30
+from app.catalog import ECONOMIC_CONCEPT_BY_NAME, ECONOMIC_CONCEPTS_30
 from app.config import dec, money_str, now_iso
 from app.db import Database
 from app.engines.risk_engine import RISK_LEVEL_BY_CODE, build_risk_matrix_5x5
@@ -151,6 +151,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
                 "affected_workers_by_type": [], "risk_matrix": [],
                 "risk_matrix_5x5": build_risk_matrix_5x5([]),
                 "economic_concepts_matrix": [],
+                "risk_history_by_company": {"periods": [], "companies": []},
             },
         }
 
@@ -341,7 +342,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         by_req[f["requirement_code"]] = by_req.get(f["requirement_code"], 0) + 1
     findings_by_requirement = [{"code": k, "count": v} for k, v in sorted(by_req.items())]
 
-    # 4. Contingencies by Concept
+    # 4. Contingencies by Concept (with exact % share of total concept contingency)
     by_concept: dict[str, Decimal] = {}
     seen_uids: set[str] = set()
     for f in findings:
@@ -351,8 +352,13 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         amt = dec(f["contingency_confirmed"]) if dec(f["contingency_confirmed"]) > 0 else dec(f["contingency_potential"])
         if amt > 0:
             by_concept[f["labor_concept"]] = by_concept.get(f["labor_concept"], Decimal("0.00")) + amt
+    total_concept_amt = sum(by_concept.values(), Decimal("0.00"))
     contingencies_by_concept = [
-        {"concept": k, "amount": float(v)}
+        {
+            "concept": k,
+            "amount": float(v),
+            "pct": float((v / total_concept_amt * Decimal(100)).quantize(Decimal("0.1"))) if total_concept_amt > 0 else 0.0,
+        }
         for k, v in sorted(by_concept.items(), key=lambda x: -x[1])
     ]
 
@@ -419,6 +425,71 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "economic_difference": money_str(diff_tot),
         })
 
+    # 9. Historical Risk Summary by Company (multi-company dot/line chart across all months)
+    hist_filters = {k: v for k, v in filters.items() if k not in ("period_code", "period_id")}
+    hist_where, hist_params = _build_period_filter(hist_filters, "sp")
+    hist_periods = db.fetch_all(
+        f"""SELECT sp.id, sp.period_code, sp.contractor_id,
+                   COALESCE(NULLIF(c.trade_name, ''), c.business_name) AS short_name,
+                   c.business_name AS full_name
+            FROM supervision_periods sp
+            JOIN contractors c ON c.id = sp.contractor_id
+            WHERE {hist_where}
+            ORDER BY sp.period_code ASC, c.business_name ASC""",
+        tuple(hist_params),
+    )
+    hist_months = sorted({p["period_code"] for p in hist_periods})
+    hist_by_comp: dict[str, dict[str, Any]] = {}
+    for p in hist_periods:
+        cid_h = p["contractor_id"]
+        if cid_h not in hist_by_comp:
+            hist_by_comp[cid_h] = {
+                "contractor_id": cid_h,
+                "name": p["short_name"],
+                "full_name": p["full_name"],
+                "by_month_pids": {},
+            }
+        hist_by_comp[cid_h]["by_month_pids"].setdefault(p["period_code"], []).append(p["id"])
+
+    hist_companies = []
+    for cid_h, cinfo in sorted(hist_by_comp.items(), key=lambda x: x[1]["name"]):
+        acc_pend = Decimal("0.00")
+        pts = []
+        for pm in hist_months:
+            pids_m = cinfo["by_month_pids"].get(pm, [])
+            if pids_m:
+                mph_h = ",".join("?" for _ in pids_m)
+                f_m = db.fetch_all(f"SELECT * FROM findings WHERE period_id IN ({mph_h})", tuple(pids_m))
+                ec_m = compute_deduplicated_contingencies(f_m)
+                m_conf = dec(ec_m["contingency_confirmed"])
+                m_reg = dec(ec_m["contingency_regularized"])
+                m_pend = dec(ec_m["contingency_pending"])
+                acc_pend = max(Decimal("0.00"), acc_pend + m_pend)
+                open_cnt = sum(1 for f in f_m if f["status"] != "CERRADO")
+                max_sc = max((int(f.get("risk_score") or 0) for f in f_m if f["status"] != "CERRADO"), default=0)
+            else:
+                m_conf = Decimal("0.00")
+                m_reg = Decimal("0.00")
+                m_pend = Decimal("0.00")
+                open_cnt = 0
+                max_sc = 0
+            pts.append({
+                "period_code": pm,
+                "confirmed": float(m_conf),
+                "regularized": float(m_reg),
+                "pending": float(m_pend),
+                "accumulated_pending": float(acc_pend),
+                "open_findings": open_cnt,
+                "max_risk_score": max_sc,
+            })
+        hist_companies.append({
+            "contractor_id": cid_h,
+            "name": cinfo["name"],
+            "full_name": cinfo["full_name"],
+            "points": pts,
+        })
+    risk_history_by_company = {"periods": hist_months, "companies": hist_companies}
+
     return {
         "general": {
             "contractors_registered": contractors_registered,
@@ -472,6 +543,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "risk_matrix": risk_matrix,
             "risk_matrix_5x5": risk_matrix_5x5,
             "economic_concepts_matrix": economic_concepts_matrix,
+            "risk_history_by_company": risk_history_by_company,
         },
     }
 
@@ -540,4 +612,188 @@ def evaluate_period_accreditation(db: Database, period_id: str) -> dict[str, Any
             "mandatory_pending": mandatory_pending,
             "contingency_pending": econ["contingency_pending"],
         },
+    }
+
+
+def compute_economic_concepts_compliance(
+    db: Database,
+    filters: dict[str, Any],
+    worker_id: str | None = None,
+) -> dict[str, Any]:
+    """
+    Compute the 30 Economic Payroll Concepts compliance matrix (`ECON-01..ECON-30`),
+    either consolidated for the filtered scope OR drilled down to a specific worker!
+    Formula: % Cumplimiento Laboral = Conceptos económicos conformes / Conceptos económicos exigibles × 100.
+    """
+    where_sp, params_sp = _build_period_filter(filters, "sp")
+    periods = db.fetch_all(
+        f"""SELECT sp.id, sp.period_code, sp.contractor_id, c.business_name AS contractor_name
+            FROM supervision_periods sp
+            JOIN contractors c ON c.id = sp.contractor_id
+            WHERE {where_sp}""",
+        tuple(params_sp),
+    )
+    period_ids = [p["id"] for p in periods]
+    contractor_ids = list({p["contractor_id"] for p in periods})
+
+    if not period_ids:
+        return {
+            "mode": "worker" if worker_id else "consolidated",
+            "worker": None,
+            "workers": [],
+            "summary": {
+                "cumplimiento_laboral": _safe_pct(0, 0),
+                "conform": 0,
+                "applicable": 0,
+                "non_conform": 0,
+                "na": 30,
+                "total_difference": "0.00",
+            },
+            "concepts": [],
+        }
+
+    ph = ",".join("?" for _ in period_ids)
+    c_ph = ",".join("?" for _ in contractor_ids)
+    workers = db.fetch_all(
+        f"""SELECT w.id, w.dni, w.full_name, w.position, w.contractor_id,
+                   COALESCE(NULLIF(c.trade_name, ''), c.business_name) AS contractor_short,
+                   c.business_name AS contractor_name
+            FROM workers w
+            JOIN contractors c ON c.id = w.contractor_id
+            WHERE w.contractor_id IN ({c_ph})
+            ORDER BY c.business_name ASC, w.full_name ASC""",
+        tuple(contractor_ids),
+    )
+
+    if not worker_id:
+        kpis = compute_dashboard_kpis(db, filters)
+        g = kpis["general"]
+        concepts = kpis["charts"]["economic_concepts_matrix"]
+        tot_diff = sum((dec(c["economic_difference"]) for c in concepts), Decimal("0.00"))
+        return {
+            "mode": "consolidated",
+            "worker": None,
+            "workers": workers,
+            "summary": {
+                "cumplimiento_laboral": g["cumplimiento_laboral"],
+                "conform": g["econ_concepts_conform"],
+                "applicable": g["econ_concepts_applicable"],
+                "non_conform": g["econ_concepts_non_conform"],
+                "na": g["econ_concepts_na"],
+                "total_difference": money_str(tot_diff),
+            },
+            "concepts": concepts,
+        }
+
+    worker_row = db.fetch_one(
+        """SELECT w.id, w.dni, w.full_name, w.position, w.labor_regime, w.pension_system,
+                  w.contractor_id, c.business_name AS contractor_name
+           FROM workers w
+           JOIN contractors c ON c.id = w.contractor_id
+           WHERE w.id = ?""",
+        (worker_id,),
+    )
+    if not worker_row:
+        raise ValueError("Trabajador no encontrado.")
+
+    wp_rows = db.fetch_all(
+        f"""SELECT wp.*, sp.period_code
+            FROM payroll_workpapers wp
+            JOIN supervision_periods sp ON sp.id = wp.period_id
+            WHERE wp.period_id IN ({ph}) AND wp.worker_id = ?""",
+        (*period_ids, worker_id),
+    )
+    by_econ: dict[str, list[dict[str, Any]]] = {}
+    for wp in wp_rows:
+        cname = str(wp.get("concept_name") or "").strip().lower()
+        ec_meta = ECONOMIC_CONCEPT_BY_NAME.get(cname)
+        if not ec_meta:
+            cc = str(wp.get("concept_code") or "").upper()
+            for citem in ECONOMIC_CONCEPTS_30:
+                norm_cc = "".join(ch if ch.isalnum() else "_" for ch in citem["excel_name"].upper()).strip("_")[:24]
+                if cc == norm_cc:
+                    ec_meta = citem
+                    break
+        if ec_meta:
+            by_econ.setdefault(ec_meta["code"], []).append(wp)
+
+    concepts_out: list[dict[str, Any]] = []
+    tot_conf = 0
+    tot_nc = 0
+    tot_na = 0
+    tot_diff = Decimal("0.00")
+
+    for ec in ECONOMIC_CONCEPTS_30:
+        rows_c = by_econ.get(ec["code"], [])
+        if not rows_c:
+            tot_na += 1
+            concepts_out.append({
+                "seq": ec["seq"],
+                "code": ec["code"],
+                "name": ec["name"],
+                "excel_name": ec["excel_name"],
+                "nature": ec["nature"],
+                "kpi_flag": ec["kpi_flag"],
+                "req": ec["req"],
+                "exigible_count": 0,
+                "conform_count": 0,
+                "non_conform_count": 0,
+                "na_count": 1,
+                "status": "NO_APLICABLE",
+                "compliance_pct": None,
+                "compliance_display": "NA",
+                "declared_amount": "0.00",
+                "recalculated_amount": "0.00",
+                "economic_difference": "0.00",
+                "observation": "Sin movimiento en el periodo evaluado.",
+            })
+            continue
+
+        c_conf = sum(1 for r in rows_c if r["result"] == "CONFORME")
+        c_nc = sum(1 for r in rows_c if r["result"] != "CONFORME")
+        c_exig = c_conf + c_nc
+        decl_sum = sum((dec(r["declared_amount"]) for r in rows_c), Decimal("0.00"))
+        recalc_sum = sum((dec(r["recalculated_amount"]) for r in rows_c), Decimal("0.00"))
+        diff_sum = sum((abs(dec(r["calc_difference"])) for r in rows_c if r["result"] != "CONFORME"), Decimal("0.00"))
+        tot_conf += c_conf
+        tot_nc += c_nc
+        tot_diff += diff_sum
+        pct = _safe_pct(c_conf, c_exig)
+        st_lbl = "CONFORME" if c_nc == 0 else "NO_CONFORME"
+        obs_msgs = [str(r.get("observation") or "") for r in rows_c if r["result"] != "CONFORME"]
+        concepts_out.append({
+            "seq": ec["seq"],
+            "code": ec["code"],
+            "name": ec["name"],
+            "excel_name": ec["excel_name"],
+            "nature": ec["nature"],
+            "kpi_flag": ec["kpi_flag"],
+            "req": ec["req"],
+            "exigible_count": c_exig,
+            "conform_count": c_conf,
+            "non_conform_count": c_nc,
+            "na_count": 0,
+            "status": st_lbl,
+            "compliance_pct": pct["value"],
+            "compliance_display": pct["display"],
+            "declared_amount": money_str(decl_sum),
+            "recalculated_amount": money_str(recalc_sum),
+            "economic_difference": money_str(diff_sum),
+            "observation": obs_msgs[0] if obs_msgs else f"Conforme ({c_conf}/{c_exig} evaluación(es)).",
+        })
+
+    tot_exig = tot_conf + tot_nc
+    return {
+        "mode": "worker",
+        "worker": worker_row,
+        "workers": workers,
+        "summary": {
+            "cumplimiento_laboral": _safe_pct(tot_conf, tot_exig),
+            "conform": tot_conf,
+            "applicable": tot_exig,
+            "non_conform": tot_nc,
+            "na": tot_na,
+            "total_difference": money_str(tot_diff),
+        },
+        "concepts": concepts_out,
     }

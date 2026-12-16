@@ -40,6 +40,7 @@ from app.engines.excel_loader import (
 from app.engines.kpi_engine import (
     compute_dashboard_kpis,
     compute_deduplicated_contingencies,
+    compute_economic_concepts_compliance,
     evaluate_period_accreditation,
 )
 from app.engines.ocr_extractor import save_versioned_document
@@ -1642,7 +1643,8 @@ async def handle_remediations(request: web.Request) -> web.Response:
         rows = db.fetch_all(
             f"""SELECT r.*, fi.code AS finding_code, fi.requirement_code, fi.labor_concept,
                        fi.criticality, fi.status AS finding_status, fi.contingency_confirmed,
-                       fi.contingency_pending, c.business_name AS contractor_name, sp.period_code,
+                       fi.contingency_pending, fi.closed_at AS finding_closed_at,
+                       c.business_name AS contractor_name, sp.period_code,
                        u.full_name AS submitted_by_name, rv.full_name AS reviewer_name
                 FROM remediations r
                 JOIN findings fi ON fi.id = r.finding_id
@@ -1706,6 +1708,8 @@ async def handle_review_remediation(request: web.Request) -> web.Response:
     if decision not in {"APROBADA", "APROBADA_PARCIAL", "RECHAZADA", "ESCALADA"}:
         return _err("Decisión de reevaluación inválida.", 400)
     now = now_iso()
+    custom_rem_dt = (b.get("remediation_date") or "").strip()
+    effective_rem_ts = f"{custom_rem_dt[:10]}T12:00:00-05:00" if len(custom_rem_dt) >= 10 else now
     approved_amt = dec(b.get("approved_regularized_amount", rem["claimed_regularized_amount"] if decision == "APROBADA" else "0"))
     comment = b.get("reviewer_comment", "")
 
@@ -1714,7 +1718,7 @@ async def handle_review_remediation(request: web.Request) -> web.Response:
            SET review_status = ?, approved_regularized_amount = ?, reviewer_id = ?,
                reviewer_comment = ?, reviewed_at = ?
            WHERE id = ?""",
-        (decision, money_str(approved_amt), user["id"], comment, now, rem_id),
+        (decision, money_str(approved_amt), user["id"], comment, effective_rem_ts, rem_id),
     )
 
     new_reg = dec(fi["regularized_amount"]) + (approved_amt if decision in ("APROBADA", "APROBADA_PARCIAL") else Decimal("0.00"))
@@ -1730,7 +1734,7 @@ async def handle_review_remediation(request: web.Request) -> web.Response:
         "ESCALADA": "ESCALADO",
     }
     new_finding_status = status_map[decision]
-    closed_at = now if new_finding_status == "CERRADO" else None
+    closed_at = effective_rem_ts if new_finding_status == "CERRADO" else None
 
     db.execute(
         """UPDATE findings
@@ -2070,6 +2074,27 @@ async def handle_risk_methodology(request: web.Request) -> web.Response:
     return _json(get_risk_methodology_payload())
 
 
+async def handle_labor_compliance_concepts(request: web.Request) -> web.Response:
+    """Return the 30 Economic Payroll Concepts compliance breakdown, filterable by worker_id."""
+    user = _require_auth(request)
+    db: Database = request.app["db"]
+    f = _scoped_filters(request, user)
+    worker_id = request.rel_url.query.get("worker_id") or None
+    if worker_id:
+        w = db.fetch_one("SELECT id, contractor_id FROM workers WHERE id = ?", (worker_id,))
+        if not w:
+            return _err("Trabajador no encontrado.", 404)
+        if not assert_contractor_access(user, w["contractor_id"]):
+            return _err("Aislamiento multiempresa: no puede consultar trabajadores de otra contratista.", 403)
+    res = compute_economic_concepts_compliance(db, f, worker_id=worker_id)
+    if user["role"] == "CLIENT_VIEWER":
+        for w_it in res.get("workers", []):
+            w_it["dni"] = mask_dni(w_it.get("dni"))
+        if res.get("worker"):
+            res["worker"]["dni"] = mask_dni(res["worker"].get("dni"))
+    return _json(res)
+
+
 async def handle_audit_logs(request: web.Request) -> web.Response:
     user = _require_auth(request, {"SUPERADMIN", "COORDINATOR", "AUDITOR"})
     db: Database = request.app["db"]
@@ -2330,6 +2355,7 @@ def create_app(db: Database) -> web.Application:
     # Internal Validation Matrix
     app.router.add_route("*", "/api/validation-criteria", handle_validation_criteria)
     app.router.add_post("/api/validation-criteria/import-excel", handle_import_criteria_excel)
+    app.router.add_get("/api/labor-compliance/concepts", handle_labor_compliance_concepts)
 
     # Payroll Audit, Liquidations & Cross-Checks
     app.router.add_post("/api/payroll-records", handle_payroll_records)

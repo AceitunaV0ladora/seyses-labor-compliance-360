@@ -1,6 +1,6 @@
 /* Zero-Dependency Interactive Corporate SVG Charting Library for SEYSES 360 */
 const Charts = {
-  horizontalBars(items, { labelKey, valueKey, color = "#117894", suffix = "", maxVal = null, onClickAttr = "" }) {
+  horizontalBars(items, { labelKey, valueKey, color = "#117894", suffix = "", maxVal = null, onClickAttr = "", pctKey = "" }) {
     if (!items || !items.length) return `<div class="muted" style="padding:18px;text-align:center;">Sin datos para el filtro actual.</div>`;
     const max = maxVal || Math.max(...items.map(i => Number(i[valueKey]) || 0), 1);
     return `<div style="display:flex;flex-direction:column;gap:9px;">` + items.map((item, idx) => {
@@ -8,11 +8,15 @@ const Charts = {
       const pct = Math.max(2, Math.min(100, (val / max) * 100));
       const barColor = typeof color === "function" ? color(item, idx) : color;
       const click = onClickAttr ? `data-chart-click="${esc(item[onClickAttr] || "")}" style="cursor:pointer;"` : "";
+      const valText = suffix === "PEN" ? fmtPEN(val) : `${val}${suffix}`;
+      const pctText = pctKey && item[pctKey] !== undefined && item[pctKey] !== null
+        ? ` <span class="muted" style="font-weight:600;">(${Number(item[pctKey]).toFixed(1)}%)</span>`
+        : "";
       return `
         <div ${click}>
-          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;">
-            <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%;">${esc(item[labelKey])}</span>
-            <span class="mono" style="font-weight:700;">${suffix === "PEN" ? fmtPEN(val) : `${val}${suffix}`}</span>
+          <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:3px;">
+            <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">${esc(item[labelKey])}</span>
+            <span class="mono" style="font-weight:700;white-space:nowrap;">${valText}${pctText}</span>
           </div>
           <div class="progress-track" style="height:10px;">
             <div class="progress-fill" style="width:${pct}%;background:${barColor};"></div>
@@ -82,6 +86,87 @@ const Charts = {
     svg += `</svg>`;
     const legend = `<div style="display:flex;gap:14px;font-size:11.5px;margin-top:4px;justify-content:center;">` +
       series.map(s => `<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:2px;background:${s.color};"></span>${esc(s.label)}</span>`).join("") + `</div>`;
+    return svg + legend;
+  },
+
+  multiCompanyDotChart(history, { metricKey = "accumulated_pending", selectedIds = null } = {}) {
+    const periods = (history && history.periods) || [];
+    const allCompanies = (history && history.companies) || [];
+    if (!periods.length || !allCompanies.length) {
+      return `<div class="muted" style="padding:20px;text-align:center;">Sin datos históricos para graficar.</div>`;
+    }
+    const palette = ["#117894", "#D97706", "#C53030", "#2B7A4B", "#6366F1", "#0891B2", "#9333EA", "#BE123C"];
+    const companies = allCompanies.map((c, idx) => ({ ...c, _color: palette[idx % palette.length] }));
+    const active = selectedIds && selectedIds.length
+      ? companies.filter(c => selectedIds.includes(c.contractor_id))
+      : companies;
+
+    if (!active.length) {
+      return `<div class="muted" style="padding:20px;text-align:center;">Selecciona al menos una empresa contratista arriba para visualizar sus puntos históricos.</div>`;
+    }
+
+    const w = 720, h = 235, padL = 74, padR = 26, padT = 22, padB = 34;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const rawMax = Math.max(
+      100,
+      ...active.flatMap(c => (c.points || []).map(pt => Number(pt[metricKey]) || 0))
+    );
+    const maxV = Math.ceil(rawMax * 1.12 / 100) * 100;
+    const xPos = (idx) => periods.length === 1 ? padL + plotW / 2 : padL + (idx / (periods.length - 1)) * plotW;
+    const yPos = (val) => padT + plotH - (Math.max(0, val) / maxV) * plotH;
+
+    const monthShort = { "01": "Ene", "02": "Feb", "03": "Mar", "04": "Abr", "05": "May", "06": "Jun", "07": "Jul", "08": "Ago", "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dic" };
+    const fmtPer = (p) => {
+      const parts = String(p).split("-");
+      return parts.length === 2 ? `${monthShort[parts[1]] || parts[1]} ${parts[0].slice(2)}` : p;
+    };
+
+    let svg = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;max-height:260px;display:block;">`;
+    // Horizontal grid lines + Y-axis labels
+    const ticks = 4;
+    for (let t = 0; t <= ticks; t++) {
+      const val = (maxV / ticks) * t;
+      const y = yPos(val);
+      svg += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="currentColor" stroke-opacity="0.11" />`;
+      svg += `<text x="${padL - 8}" y="${y + 3}" text-anchor="end" font-size="10" fill="#64748B" font-family="Consolas,monospace">S/ ${val >= 1000 ? (val / 1000).toFixed(1) + "k" : val.toFixed(0)}</text>`;
+    }
+    // Vertical guides + X-axis period labels
+    periods.forEach((per, idx) => {
+      const x = xPos(idx);
+      svg += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT + plotH}" stroke="currentColor" stroke-opacity="0.06" stroke-dasharray="3 3" />`;
+      svg += `<text x="${x}" y="${h - 10}" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor">${esc(fmtPer(per))}</text>`;
+    });
+
+    // Connecting lines + prominent scatter dots for each active company
+    active.forEach((comp) => {
+      const pts = (comp.points || []).map((pt, idx) => ({
+        x: xPos(idx),
+        y: yPos(Number(pt[metricKey]) || 0),
+        val: Number(pt[metricKey]) || 0,
+        raw: pt,
+      }));
+      if (pts.length > 1) {
+        const dPath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        svg += `<path d="${dPath}" fill="none" stroke="${comp._color}" stroke-width="2.2" stroke-opacity="0.65" stroke-dasharray="4 3" />`;
+      }
+      pts.forEach((p) => {
+        const r = p.raw;
+        const tip = `${comp.name} (${r.period_code})\nSaldo Pend. Acumulado: ${fmtPEN(r.accumulated_pending)}\nConfirmado del mes: ${fmtPEN(r.confirmed)}\nRegularizado del mes: ${fmtPEN(r.regularized)}\nHallazgos abiertos: ${r.open_findings}`;
+        svg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6" fill="${comp._color}" stroke="#FFFFFF" stroke-width="2" style="cursor:pointer;"><title>${esc(tip)}</title></circle>`;
+        if (p.val > 0) {
+          svg += `<text x="${p.x.toFixed(1)}" y="${(p.y - 10).toFixed(1)}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${comp._color}" font-family="Consolas,monospace">${p.val >= 1000 ? "S/" + (p.val / 1000).toFixed(1) + "k" : "S/" + p.val.toFixed(0)}</text>`;
+        }
+      });
+    });
+    svg += `</svg>`;
+
+    const legend = `<div style="display:flex;gap:14px;flex-wrap:wrap;justify-content:center;margin-top:6px;font-size:11.5px;">` +
+      active.map(c => {
+        const last = (c.points && c.points.length) ? c.points[c.points.length - 1] : null;
+        const lastVal = last ? fmtPEN(last[metricKey] || 0) : "S/ 0.00";
+        return `<span style="display:inline-flex;align-items:center;gap:6px;"><span style="width:10px;height:10px;border-radius:50%;background:${c._color};display:inline-block;"></span><strong>${esc(c.name)}</strong> <span class="mono muted">(${lastVal})</span></span>`;
+      }).join("") + `</div>`;
     return svg + legend;
   },
 };

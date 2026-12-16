@@ -128,50 +128,166 @@ const ViewsAdmin = {
   },
 
   async validationMatrix(container) {
-    const res = await API.get("/api/validation-criteria");
+    const f = App.getFilters();
+    const activeTab = App.viewParams.tab || "econ30_eval";
+    const selectedWorkerId = App.viewParams.worker_id || "";
     const isAdmin = ["SUPERADMIN", "COORDINATOR"].includes(App.user.role);
-    const activeTab = App.viewParams.tab || "econ30";
-    const econList = res.criteria.filter(c => c.validation_type === "NOMINA_ECONOMICA");
-    const valList = res.criteria.filter(c => c.validation_type !== "NOMINA_ECONOMICA");
-    const shown = activeTab === "econ30" ? econList : (activeTab === "doc" ? valList : res.criteria);
+    const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
+
+    const [lcRes, critRes] = await Promise.all([
+      API.get("/api/labor-compliance/concepts", { ...f, worker_id: selectedWorkerId }),
+      isSeyses ? API.get("/api/validation-criteria") : Promise.resolve({ criteria: [] }),
+    ]);
+
+    const workers = lcRes.workers || [];
+    const sum = lcRes.summary || { cumplimiento_laboral: { display: "No aplicable" }, conform: 0, applicable: 0, non_conform: 0, na: 0, total_difference: "0.00" };
+    const concepts = lcRes.concepts || [];
+    const isWorkerMode = lcRes.mode === "worker" && lcRes.worker;
+    const allCriteria = critRes.criteria || [];
+    const econCatalog = allCriteria.filter(c => c.validation_type === "NOMINA_ECONOMICA");
+    const docCatalog = allCriteria.filter(c => c.validation_type !== "NOMINA_ECONOMICA");
 
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h2>Matriz Interna de Validaciones Laborales SEYSES (${shown.length} Controles)</h2>
-          <p>Base oficial de <strong>30 conceptos económicos de nómina</strong> (% Cumplimiento Laboral = Conceptos conformes / Conceptos exigibles × 100) + controles documentales vinculados a REQ-01..REQ-17.</p>
+          <h2>Cumplimiento Laboral — 30 Conceptos Económicos de Nómina</h2>
+          <p>Fórmula oficial: <strong>Conceptos económicos conformes / Conceptos económicos exigibles × 100</strong>${isWorkerMode ? ` · Trabajador: <strong>${esc(lcRes.worker.full_name)}</strong> (${esc(lcRes.worker.contractor_name)})` : ""}</p>
         </div>
         <div class="actions-row">
-          ${isAdmin ? `<button class="btn btn-teal" onclick="ViewsAdmin.openImportExcelModal()">Importar Matriz Maestra Excel (.xlsx)</button>` : ""}
+          <select id="lc-worker-filter" style="padding:7px 10px;border:1px solid var(--border-strong);border-radius:3px;background:var(--surface);color:var(--text);font-size:12.5px;min-width:240px;">
+            <option value="">Todos los Trabajadores (${workers.length})</option>
+            ${workers.map(w => `<option value="${esc(w.id)}" ${w.id === selectedWorkerId ? "selected" : ""}>${esc(w.full_name)} — ${esc(w.contractor_short)} (${esc(w.dni)})</option>`).join("")}
+          </select>
+          ${selectedWorkerId ? `<button class="btn btn-outline btn-sm" onclick="App.navigate('validation_matrix', {tab:'econ30_eval'})">Limpiar trabajador</button>` : ""}
+          ${isAdmin ? `<button class="btn btn-teal btn-sm" onclick="ViewsAdmin.openImportExcelModal()">Importar Matriz (.xlsx)</button>` : ""}
         </div>
       </div>
-      <div class="demo-strip">
-        <button class="demo-chip ${activeTab === "econ30" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30'})">30 Conceptos Económicos de Nómina (${econList.length})</button>
-        <button class="demo-chip ${activeTab === "doc" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'doc'})">Controles Documentales y Cruces (${valList.length})</button>
-        <button class="demo-chip ${activeTab === "all" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'all'})">Todos (${res.criteria.length})</button>
-      </div>
-      <div class="card">
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Req.</th><th>Código</th><th>Categoría</th><th>Obligación y Concepto</th><th>Base Normativa</th><th>Fórmula / Método</th><th>Tipo</th><th>Criticidad</th><th>Versión</th></tr></thead>
-            <tbody>
-              ${shown.map(c => `
-                <tr>
-                  <td class="mono"><strong>${esc(c.requirement_code)}</strong></td>
-                  <td class="mono">${esc(c.criterion_code)}</td>
-                  <td>${esc(c.labor_category)}</td>
-                  <td><strong>${esc(c.labor_obligation)}</strong><div class="muted" style="font-size:11.5px;">${esc(c.control_description)}</div></td>
-                  <td style="font-size:11.5px;">${esc(c.legal_basis)}</td>
-                  <td class="mono" style="font-size:11px;">${esc(c.formula || c.calculation_method || "—")}</td>
-                  <td>${esc(c.validation_type)}</td>
-                  <td>${badgeCriticality(c.default_criticality)}</td>
-                  <td>v${esc(c.version)}</td>
-                </tr>`).join("")}
-            </tbody>
-          </table>
+
+      <div class="kpi-grid" style="margin-bottom:14px;">
+        <div class="kpi-card blue">
+          <div class="kpi-label">Cumplimiento Laboral</div>
+          <div class="kpi-value">${esc(sum.cumplimiento_laboral.display)}</div>
+          <div class="kpi-sub">${isWorkerMode ? "Individual del trabajador" : "Consolidado del filtro actual"}</div>
+        </div>
+        <div class="kpi-card green">
+          <div class="kpi-label">Conceptos Conformes</div>
+          <div class="kpi-value">${sum.conform} / ${sum.applicable}</div>
+          <div class="kpi-sub">Sobre conceptos económicos exigibles</div>
+        </div>
+        <div class="kpi-card red">
+          <div class="kpi-label">Conceptos Observados</div>
+          <div class="kpi-value">${sum.non_conform}</div>
+          <div class="kpi-sub">Con diferencia o hallazgo en nómina</div>
+        </div>
+        <div class="kpi-card amber">
+          <div class="kpi-label">Diferencia Económica</div>
+          <div class="kpi-value">${fmtPEN(sum.total_difference)}</div>
+          <div class="kpi-sub">No aplicables (NA): ${sum.na}</div>
         </div>
       </div>
+
+      ${isSeyses ? `
+        <div class="demo-strip">
+          <button class="demo-chip ${activeTab === "econ30_eval" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30_eval', worker_id:'${esc(selectedWorkerId)}'})">Evaluación 30 Conceptos Económicos (En vivo)</button>
+          <button class="demo-chip ${activeTab === "econ30_cat" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30_cat', worker_id:'${esc(selectedWorkerId)}'})">Catálogo 30 Conceptos (${econCatalog.length})</button>
+          <button class="demo-chip ${activeTab === "doc" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'doc', worker_id:'${esc(selectedWorkerId)}'})">Controles Documentales y Cruces (${docCatalog.length})</button>
+        </div>
+      ` : ""}
+
+      ${activeTab === "econ30_eval" || !isSeyses ? `
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">${isWorkerMode ? `Detalle de los 30 Conceptos Económicos — ${esc(lcRes.worker.full_name)}` : "Evaluación Consolidada — 30 Conceptos Económicos de Nómina"}</h3>
+            <span class="badge badge-blue">${esc(sum.cumplimiento_laboral.display)} (${sum.conform}/${sum.applicable})</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              ${isWorkerMode ? `
+                <thead>
+                  <tr>
+                    <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th><th>Req.</th>
+                    <th class="text-right">Declarado</th><th class="text-right">Recalculado</th>
+                    <th class="text-right">Diferencia</th><th>Estado</th><th>Observación</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${concepts.map(c => `
+                    <tr>
+                      <td class="mono"><strong>${c.seq}</strong></td>
+                      <td><strong>${esc(c.name)}</strong></td>
+                      <td><span class="badge badge-gray">${esc(c.nature)}</span></td>
+                      <td class="mono">${esc(c.req)}</td>
+                      <td class="text-right mono">${fmtPEN(c.declared_amount)}</td>
+                      <td class="text-right mono"><strong>${fmtPEN(c.recalculated_amount)}</strong></td>
+                      <td class="text-right mono" style="color:${Number(c.economic_difference) > 0 ? "var(--red)" : "inherit"};"><strong>${fmtPEN(c.economic_difference)}</strong></td>
+                      <td>${badgeStatus(c.status)}</td>
+                      <td style="font-size:11.5px;max-width:260px;">${esc(c.observation || "—")}</td>
+                    </tr>`).join("")}
+                </tbody>
+              ` : `
+                <thead>
+                  <tr>
+                    <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th><th>KPI</th>
+                    <th class="text-right">Exigibles</th><th class="text-right">Conformes</th>
+                    <th class="text-right">Observados</th><th class="text-right">NA</th>
+                    <th class="text-right">% Cumplim.</th><th class="text-right">Diferencia (PEN)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${concepts.map(ec => {
+                    const pctBadge = ec.exigible_count === 0
+                      ? `<span class="badge badge-gray">NA</span>`
+                      : (ec.non_conform_count === 0
+                          ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
+                          : `<span class="badge ${ec.compliance_pct >= 60 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`);
+                    return `
+                      <tr>
+                        <td class="mono"><strong>${ec.seq}</strong></td>
+                        <td><strong>${esc(ec.name)}</strong> <span class="mono muted" style="font-size:10.5px;">(${esc(ec.req)})</span></td>
+                        <td><span class="badge badge-gray">${esc(ec.nature)}</span></td>
+                        <td class="mono">${esc(ec.kpi_flag)}</td>
+                        <td class="text-right mono">${ec.exigible_count}</td>
+                        <td class="text-right mono" style="color:var(--green);"><strong>${ec.conform_count}</strong></td>
+                        <td class="text-right mono" style="color:${ec.non_conform_count > 0 ? "var(--red)" : "inherit"};"><strong>${ec.non_conform_count}</strong></td>
+                        <td class="text-right mono muted">${ec.na_count}</td>
+                        <td class="text-right">${pctBadge}</td>
+                        <td class="text-right mono">${Number(ec.economic_difference) > 0 ? `<strong>${fmtPEN(ec.economic_difference)}</strong>` : fmtPEN(0)}</td>
+                      </tr>`;
+                  }).join("")}
+                </tbody>
+              `}
+            </table>
+          </div>
+        </div>
+      ` : `
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Req.</th><th>Código</th><th>Categoría</th><th>Obligación y Concepto</th><th>Base Normativa</th><th>Fórmula / Método</th><th>Tipo</th><th>Criticidad</th><th>Versión</th></tr></thead>
+              <tbody>
+                ${(activeTab === "econ30_cat" ? econCatalog : docCatalog).map(c => `
+                  <tr>
+                    <td class="mono"><strong>${esc(c.requirement_code)}</strong></td>
+                    <td class="mono">${esc(c.criterion_code)}</td>
+                    <td>${esc(c.labor_category)}</td>
+                    <td><strong>${esc(c.labor_obligation)}</strong><div class="muted" style="font-size:11.5px;">${esc(c.control_description)}</div></td>
+                    <td style="font-size:11.5px;">${esc(c.legal_basis)}</td>
+                    <td class="mono" style="font-size:11px;">${esc(c.formula || c.calculation_method || "—")}</td>
+                    <td>${esc(c.validation_type)}</td>
+                    <td>${badgeCriticality(c.default_criticality)}</td>
+                    <td>v${esc(c.version)}</td>
+                  </tr>`).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `}
     `;
+
+    const wSel = container.querySelector("#lc-worker-filter");
+    if (wSel) {
+      wSel.onchange = () => App.navigate("validation_matrix", { tab: "econ30_eval", worker_id: wSel.value });
+    }
   },
 
   openImportExcelModal() {

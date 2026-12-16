@@ -125,9 +125,9 @@ const ViewsDashboards = {
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Contingencias por Concepto Laboral (PEN)</h3></div>
-          ${Charts.horizontalBars(ch.contingencies_by_concept.slice(0, 8), {
-            labelKey: "concept", valueKey: "amount", color: "#3B414E", suffix: "PEN",
+          <div class="card-header"><h3 class="card-title">Contingencias por Concepto Laboral (PEN y %)</h3></div>
+          ${Charts.horizontalBars(ch.contingencies_by_concept.slice(0, 10), {
+            labelKey: "concept", valueKey: "amount", pctKey: "pct", color: "#3B414E", suffix: "PEN",
           })}
         </div>
 
@@ -154,6 +154,33 @@ const ViewsDashboards = {
           </div>
         </div>
       </div>
+
+      ${ch.risk_history_by_company && ch.risk_history_by_company.companies && ch.risk_history_by_company.companies.length ? `
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title">Resumen de Riesgo Histórico — Comparativo Multi-Empresa (Gráfico de Puntos)</h3>
+              <span class="muted" style="font-size:11.5px;">Selecciona una o varias empresas para comparar su evolución mensual</span>
+            </div>
+            <div class="actions-row">
+              <select id="risk-hist-metric" style="padding:5px 9px;border:1px solid var(--border-strong);border-radius:3px;background:var(--surface-alt);color:var(--text);font-size:12px;">
+                <option value="accumulated_pending" selected>Saldo Pendiente Acumulado (S/)</option>
+                <option value="confirmed">Contingencia Confirmada Mensual (S/)</option>
+                <option value="regularized">Importe Regularizado Mensual (S/)</option>
+              </select>
+            </div>
+          </div>
+          <div class="demo-strip" id="risk-hist-company-chips" style="margin-bottom:10px;">
+            <button type="button" class="demo-chip active" data-rh-all="1">Todas (${ch.risk_history_by_company.companies.length})</button>
+            ${ch.risk_history_by_company.companies.map(c => `
+              <button type="button" class="demo-chip active" data-rh-cid="${esc(c.contractor_id)}">✓ ${esc(c.name)}</button>
+            `).join("")}
+          </div>
+          <div id="risk-hist-dot-chart">
+            ${Charts.multiCompanyDotChart(ch.risk_history_by_company, { metricKey: "accumulated_pending" })}
+          </div>
+        </div>
+      ` : ""}
 
       ${ch.economic_concepts_matrix && ch.economic_concepts_matrix.length ? `
         <div class="card">
@@ -205,6 +232,51 @@ const ViewsDashboards = {
     container.querySelectorAll("#chart-req-bars [data-chart-click]").forEach(el => {
       el.addEventListener("click", () => App.navigate("findings", { requirement_code: el.dataset.chartClick }));
     });
+
+    // Interactive Multi-Company Historical Risk Dot Chart controls
+    const histData = ch.risk_history_by_company;
+    if (histData && histData.companies && histData.companies.length) {
+      let selectedCids = histData.companies.map(c => c.contractor_id);
+      const metricSel = container.querySelector("#risk-hist-metric");
+      const chartBox = container.querySelector("#risk-hist-dot-chart");
+      const chipsWrap = container.querySelector("#risk-hist-company-chips");
+      const redrawHist = () => {
+        const allBtn = chipsWrap.querySelector("[data-rh-all]");
+        if (allBtn) allBtn.classList.toggle("active", selectedCids.length === histData.companies.length);
+        chipsWrap.querySelectorAll("[data-rh-cid]").forEach(btn => {
+          const cid = btn.dataset.rhCid;
+          const on = selectedCids.includes(cid);
+          btn.classList.toggle("active", on);
+          const comp = histData.companies.find(c => c.contractor_id === cid);
+          if (comp) btn.textContent = `${on ? "✓" : "+"} ${comp.name}`;
+        });
+        chartBox.innerHTML = Charts.multiCompanyDotChart(histData, {
+          metricKey: metricSel ? metricSel.value : "accumulated_pending",
+          selectedIds: selectedCids,
+        });
+      };
+      if (metricSel) metricSel.onchange = redrawHist;
+      if (chipsWrap) {
+        chipsWrap.querySelectorAll("[data-rh-cid]").forEach(btn => {
+          btn.onclick = () => {
+            const cid = btn.dataset.rhCid;
+            if (selectedCids.includes(cid)) {
+              selectedCids = selectedCids.filter(x => x !== cid);
+            } else {
+              selectedCids = [...selectedCids, cid];
+            }
+            redrawHist();
+          };
+        });
+        const allBtn = chipsWrap.querySelector("[data-rh-all]");
+        if (allBtn) {
+          allBtn.onclick = () => {
+            selectedCids = histData.companies.map(c => c.contractor_id);
+            redrawHist();
+          };
+        }
+      }
+    }
   },
 
   async seysesOperative(container) {
