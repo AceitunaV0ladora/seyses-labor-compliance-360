@@ -30,6 +30,7 @@ const SEYSES_ICONS = {
   calendar: `<svg class="seyses-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/></svg>`,
   leaf: `<svg class="seyses-icon" viewBox="0 0 24 24"><path d="M19 5c-7 0-13 4-13 12 0 1.5.5 2 2 2 8 0 12-6 12-13z"/><line x1="6" y1="19" x2="14" y2="11"/></svg>`,
   shield: `<svg class="seyses-icon" viewBox="0 0 24 24"><path d="M12 2L4 5v6c0 5 3.5 9.5 8 11 4.5-1.5 8-6 8-11V5z"/><polyline points="9 12 11 14 15 10"/></svg>`,
+  mail: `<svg class="seyses-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14"/><polyline points="3 7 12 13 21 7"/></svg>`,
 };
 
 const NAV_MENU = [
@@ -51,6 +52,7 @@ const NAV_MENU = [
     { id: "contingencies", label: "Contingencias Económicas", icon: SEYSES_ICONS.currency, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CLIENT_VIEWER"] },
     { id: "remediations", label: "Subsanaciones", icon: SEYSES_ICONS.checkCircle, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CONTRACTOR_USER", "CLIENT_VIEWER"] },
     { id: "accreditation", label: "Acreditación Laboral", icon: SEYSES_ICONS.award, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CLIENT_VIEWER"] },
+    { id: "email_alerts", label: "Alertas y Correos", icon: SEYSES_ICONS.mail, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CLIENT_VIEWER"] },
     { id: "reports", label: "Informes (PDF / Excel)", icon: SEYSES_ICONS.report, roles: ["SUPERADMIN", "COORDINATOR", "AUDITOR", "CONTRACTOR_ADMIN", "CLIENT_VIEWER"] },
   ]},
   { section: "Administración y Seguridad", items: [
@@ -347,6 +349,7 @@ const App = {
       contingencies: ViewsAudit.contingencies,
       remediations: ViewsAudit.remediations,
       accreditation: ViewsAdmin.accreditation,
+      email_alerts: ViewsAdmin.emailAlerts,
       reports: ViewsAdmin.reports,
       clients_projects: ViewsAdmin.clientsProjects,
       contractors: ViewsAdmin.contractors,

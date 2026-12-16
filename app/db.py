@@ -53,6 +53,13 @@ class Database:
                 conn.execute("ALTER TABLE findings ADD COLUMN risk_score INTEGER NOT NULL DEFAULT 4")
             if "supervision_action" not in cols:
                 conn.execute("ALTER TABLE findings ADD COLUMN supervision_action TEXT")
+            # Ensure default email_settings row exists (pre-configured for Statkraft demo recipient)
+            conn.execute(
+                """INSERT OR IGNORE INTO email_settings
+                   (id, statkraft_email, seyses_cc_email, demo_override_contractor_email,
+                    auto_send_on_create, auto_send_on_notify, auto_send_on_escalate, updated_at)
+                   VALUES ('default', 'mcencara@seyses.com', '', '', 1, 1, 1, datetime('now'))"""
+            )
 
     def fetch_all(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
         with self.session() as conn:

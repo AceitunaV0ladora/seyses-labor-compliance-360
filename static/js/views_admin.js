@@ -1118,4 +1118,206 @@ const ViewsAdmin = {
       } catch (e) { showToast(e.message, true); }
     };
   },
+
+  async emailAlerts(container) {
+    const critFilter = App.viewParams.criticality || "";
+    const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
+    const [cfgRes, boxRes] = await Promise.all([
+      API.get("/api/alerts/email-config"),
+      API.get("/api/alerts/outbox", critFilter ? { criticality: critFilter } : {}),
+    ]);
+    const st = cfgRes.settings || {};
+    const prov = cfgRes.provider_status || {};
+    const stats = cfgRes.stats || { total: 0, sent: 0, simulated: 0, errors: 0 };
+    const contractors = cfgRes.contractors || [];
+    const emails = boxRes.emails || [];
+
+    const provBanner = prov.real_delivery
+      ? `<div class="alert-banner alert-success">✓ <strong>Envío Real Activo (${esc(prov.label)}):</strong> Remitente <code>${esc(prov.from_name)} &lt;${esc(prov.from_email)}&gt;</code>. Los correos llegan en tiempo real a la bandeja de entrada configurada.</div>`
+      : `<div class="alert-banner alert-info">ℹ <strong>${esc(prov.label)}:</strong> Todas las alertas quedan registradas abajo con vista previa HTML corporativa. Para entrega real en bandeja desde Render Free, añade <code>BREVO_API_KEY</code> y <code>EMAIL_FROM</code> (o credenciales <code>SMTP_*</code>) en las variables de entorno de Render.</div>`;
+
+    container.innerHTML = `
+      <div class="page-header">
+        <div>
+          <h2>Centro de Alertas Automáticas por Correo (Según Criticidad)</h2>
+          <p>Enrutamiento automático por nivel de riesgo P × I: solicitud de subsanación a contratista (CC Statkraft) o alerta directa a Statkraft</p>
+        </div>
+        <div class="actions-row">
+          ${isSeyses ? `<button class="btn btn-teal" id="btn-send-test-email">✉ Enviar Correo de Prueba a Statkraft</button>` : ""}
+          <button class="btn btn-outline" onclick="App.navigate('findings')">Ir a Hallazgos</button>
+        </div>
+      </div>
+
+      ${provBanner}
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Reglas de Notificación por Nivel de Riesgo</h3><span class="badge badge-navy">Metodología P × I</span></div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
+            <div style="padding:11px 13px;border-radius:4px;border-left:4px solid var(--seyses-green);background:var(--surface-alt);">
+              <div>${badgeCriticality("BAJO")} ${badgeCriticality("MEDIO")} <span class="mono muted">(Puntaje 1–9)</span></div>
+              <div style="margin-top:6px;"><strong>Para:</strong> Correo de la empresa contratista o subcontratista afectada</div>
+              <div><strong>Copia (CC):</strong> <span class="mono">${esc(st.statkraft_email || "mcencara@seyses.com")}</span> (Statkraft)</div>
+              <div class="muted" style="font-size:11.5px;margin-top:3px;">Solicita formalmente la subsanación correspondiente con fecha límite y detalle técnico.</div>
+            </div>
+            <div style="padding:11px 13px;border-radius:4px;border-left:4px solid var(--red);background:var(--surface-alt);">
+              <div>${badgeCriticality("ALTO")} ${badgeCriticality("CRITICO")} <span class="mono muted">(Puntaje 10–25)</span></div>
+              <div style="margin-top:6px;"><strong>Alerta Directa (Para):</strong> <span class="mono"><strong>${esc(st.statkraft_email || "mcencara@seyses.com")}</strong></span> (Statkraft)</div>
+              ${st.seyses_cc_email ? `<div><strong>Copia (CC):</strong> <span class="mono">${esc(st.seyses_cc_email)}</span></div>` : ""}
+              <div class="muted" style="font-size:11.5px;margin-top:3px;">Permite a Statkraft tomar medidas preventivas y correctivas oportunas frente a contingencias o sanciones laborales.</div>
+            </div>
+          </div>
+          <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-top:14px;margin-bottom:0;">
+            <div class="kpi-card green" style="padding:10px;"><div class="kpi-label">Enviados Reales</div><div class="kpi-value" style="font-size:18px;">${stats.sent}</div></div>
+            <div class="kpi-card blue" style="padding:10px;"><div class="kpi-label">Simulados</div><div class="kpi-value" style="font-size:18px;">${stats.simulated}</div></div>
+            <div class="kpi-card red" style="padding:10px;"><div class="kpi-label">Errores</div><div class="kpi-value" style="font-size:18px;">${stats.errors}</div></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h3 class="card-title">Destinatarios de Prueba / Demo</h3><span class="badge badge-blue">Statkraft & Contratistas</span></div>
+          <form id="email-config-form">
+            <div class="form-group">
+              <label>Correo Statkraft (Perfil Cliente / Demo)</label>
+              <input type="email" name="statkraft_email" value="${esc(st.statkraft_email || "mcencara@seyses.com")}" ${isSeyses ? "required" : "disabled"} />
+            </div>
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label>CC Coordinación SEYSES (opcional)</label>
+                <input type="email" name="seyses_cc_email" value="${esc(st.seyses_cc_email || "")}" placeholder="coordinador@seyses.com" ${isSeyses ? "" : "disabled"} />
+              </div>
+              <div class="form-group">
+                <label>Redirigir correos contratistas (demo, opcional)</label>
+                <input type="email" name="demo_override_contractor_email" value="${esc(st.demo_override_contractor_email || "")}" placeholder="Dejar vacío para usar correo de cada empresa" ${isSeyses ? "" : "disabled"} />
+              </div>
+            </div>
+            <div class="form-group">
+              <label>Correos por Empresa Contratista</label>
+              <div style="display:flex;flex-direction:column;gap:6px;">
+                ${contractors.map(c => `
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="min-width:120px;font-size:12px;font-weight:700;">${esc(c.trade_name || c.business_name)}</span>
+                    <input type="email" data-ctr-email="${esc(c.id)}" value="${esc(c.contact_email || "")}" ${isSeyses ? "" : "disabled"} style="flex:1;padding:6px 8px;" />
+                  </div>`).join("")}
+              </div>
+            </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin:10px 0;">
+              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" name="auto_send_on_create" ${st.auto_send_on_create ? "checked" : ""} ${isSeyses ? "" : "disabled"} style="width:auto;" /> Enviar al crear hallazgo</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" name="auto_send_on_notify" ${st.auto_send_on_notify ? "checked" : ""} ${isSeyses ? "" : "disabled"} style="width:auto;" /> Enviar al notificar</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" name="auto_send_on_escalate" ${st.auto_send_on_escalate ? "checked" : ""} ${isSeyses ? "" : "disabled"} style="width:auto;" /> Enviar al escalar a Alto/Crítico</label>
+            </div>
+            ${isSeyses ? `<button type="submit" class="btn btn-primary btn-block">Guardar Configuración de Alertas</button>` : ""}
+          </form>
+        </div>
+      </div>
+
+      <div class="demo-strip">
+        ${[["", "Todas las Alertas"], ["CRITICO", "Crítico"], ["ALTO", "Alto"], ["MEDIO", "Moderado"], ["BAJO", "Bajo"]].map(([c, lbl]) => `
+          <button class="demo-chip ${critFilter === c ? "active" : ""}" onclick="App.navigate('email_alerts', ${c ? `{criticality:'${c}'}` : "{}"})">${lbl}</button>
+        `).join("")}
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">Bandeja de Salida de Alertas (${emails.length})</h3><span class="muted">Haz clic en "Ver Correo" para inspeccionar el mensaje corporativo</span></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Fecha</th><th>Hallazgo</th><th>Criticidad</th><th>Regla Aplicada</th><th>Para / CC</th><th>Estado</th><th>Acción</th></tr></thead>
+            <tbody>
+              ${emails.length ? emails.map((em, idx) => {
+                const stBadge = em.delivery_status === "ENVIADO"
+                  ? `<span class="badge badge-green">✓ ENVIADO (${esc(em.provider)})</span>`
+                  : (em.delivery_status === "ERROR"
+                      ? `<span class="badge badge-red" title="${esc(em.error_message || "")}">✕ ERROR</span>`
+                      : `<span class="badge badge-blue">SIMULADO</span>`);
+                const ruleLbl = em.routing_rule === "ALERTA_DIRECTA_STATKRAFT"
+                  ? `<span class="badge badge-red">Directo a Statkraft</span>`
+                  : (em.routing_rule === "PRUEBA" ? `<span class="badge badge-navy">Prueba</span>` : `<span class="badge badge-green">Contratista + CC Statkraft</span>`);
+                return `
+                  <tr>
+                    <td class="mono" style="font-size:11px;">${fmtDatePE(em.created_at)}<div class="muted">${esc((em.created_at || "").slice(11, 16))}</div></td>
+                    <td class="mono"><strong>${esc(em.finding_code || "—")}</strong><div class="muted" style="font-family:var(--font-primary);font-size:11px;">${esc(em.contractor_name || "")}</div></td>
+                    <td>${badgeCriticality(em.criticality)} <span class="mono muted" style="font-size:10.5px;">(${em.risk_score || 0})</span></td>
+                    <td>${ruleLbl}</td>
+                    <td style="font-size:11.5px;">
+                      <div><strong>Para:</strong> <span class="mono">${esc(em.to_emails)}</span></div>
+                      ${em.cc_emails ? `<div class="muted"><strong>CC:</strong> <span class="mono">${esc(em.cc_emails)}</span></div>` : ""}
+                    </td>
+                    <td>${stBadge}${em.error_message ? `<div style="font-size:10.5px;color:var(--red);max-width:200px;">${esc(em.error_message)}</div>` : ""}</td>
+                    <td><button class="btn btn-outline btn-sm" data-preview-em="${idx}">👁 Ver Correo</button></td>
+                  </tr>`;
+              }).join("") : `<tr><td colspan="7" class="muted" style="text-align:center;padding:20px;">Aún no se han enviado alertas. Usa "✉ Enviar Correo de Prueba" o el botón "✉ Alerta" en cualquier hallazgo.</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll("[data-preview-em]").forEach(btn => {
+      btn.onclick = () => ViewsAdmin.openEmailPreviewModal(emails[Number(btn.dataset.previewEm)]);
+    });
+
+    const testBtn = container.querySelector("#btn-send-test-email");
+    if (testBtn) {
+      testBtn.onclick = async () => {
+        testBtn.disabled = true;
+        try {
+          const res = await API.post("/api/alerts/test", {});
+          if (res.delivery_status === "ERROR") {
+            showToast(`Error al enviar correo de prueba: ${res.error}`, true);
+          } else {
+            showToast(`Correo de prueba (${res.delivery_status}) → ${res.entry.to_emails}`);
+          }
+          ViewsAdmin.openEmailPreviewModal(res.entry);
+          App.refresh();
+        } catch (e) {
+          showToast(e.message || "Error al enviar prueba.", true);
+        } finally {
+          testBtn.disabled = false;
+        }
+      };
+    }
+
+    const cfgForm = container.querySelector("#email-config-form");
+    if (cfgForm && isSeyses) {
+      cfgForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(cfgForm);
+        const contractor_emails = [...cfgForm.querySelectorAll("[data-ctr-email]")].map(inp => ({
+          id: inp.dataset.ctrEmail,
+          contact_email: inp.value.trim(),
+        }));
+        try {
+          await API.put("/api/alerts/email-config", {
+            statkraft_email: fd.get("statkraft_email"),
+            seyses_cc_email: fd.get("seyses_cc_email"),
+            demo_override_contractor_email: fd.get("demo_override_contractor_email"),
+            auto_send_on_create: cfgForm.auto_send_on_create.checked,
+            auto_send_on_notify: cfgForm.auto_send_on_notify.checked,
+            auto_send_on_escalate: cfgForm.auto_send_on_escalate.checked,
+            contractor_emails,
+          });
+          showToast("Configuración de alertas y correos guardada.");
+          App.refresh();
+        } catch (e) {
+          showToast(e.message || "Error al guardar configuración.", true);
+        }
+      };
+    }
+  },
+
+  openEmailPreviewModal(em) {
+    if (!em) return;
+    App.openModal(`Vista Previa de Correo — ${em.finding_code || "Alerta"}`, `
+      <div style="font-size:12px;margin-bottom:10px;padding:10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:4px;">
+        <div><strong>Asunto:</strong> ${esc(em.subject)}</div>
+        <div><strong>Para:</strong> <span class="mono">${esc(em.to_emails)}</span></div>
+        ${em.cc_emails ? `<div><strong>CC:</strong> <span class="mono">${esc(em.cc_emails)}</span></div>` : ""}
+        <div><strong>Estado:</strong> ${esc(em.delivery_status)} (${esc(em.provider)}) · <strong>Regla:</strong> ${esc(em.routing_rule)}</div>
+        ${em.error_message ? `<div style="color:var(--red);margin-top:4px;"><strong>Detalle error:</strong> ${esc(em.error_message)}</div>` : ""}
+      </div>
+      <iframe id="email-preview-iframe" sandbox="" style="width:100%;height:420px;border:1px solid var(--border);border-radius:4px;background:#F4F5F6;"></iframe>
+    `);
+    const ifr = document.getElementById("email-preview-iframe");
+    if (ifr) ifr.srcdoc = em.html_body || "";
+  },
 };

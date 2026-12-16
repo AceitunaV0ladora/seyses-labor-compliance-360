@@ -31,6 +31,13 @@ from app.engines.cloud_persistence import (
     schedule_cloud_backup,
 )
 from app.engines.crosscheck_engine import run_period_cross_checks
+from app.engines.email_alerts import (
+    dispatch_finding_alert,
+    get_email_settings,
+    get_provider_status,
+    send_test_email,
+    update_email_settings,
+)
 from app.engines.excel_exporter import export_audit_workbook_bytes
 from app.engines.excel_loader import (
     get_role_sync_permissions,
@@ -1531,7 +1538,16 @@ async def handle_findings(request: web.Request) -> web.Response:
             )
         log_audit(db, user, "CREATE_FINDING", "FINDING", fid, None, {"code": code, "P": r_eval["probability"], "I": r_eval["impact"], "score": r_eval["risk_score"], "criticality": r_eval["criticality"], "confirmed": money_str(conf)}, "Registro hallazgo", _ip(request))
         created.append(db.fetch_one("SELECT * FROM findings WHERE id = ?", (fid,)))
-    return _json({"finding": created[0], "findings": created}, 201)
+    email_alerts_sent = []
+    es = get_email_settings(db)
+    if es.get("auto_send_on_create"):
+        for c_fi in created:
+            try:
+                res_em = await asyncio.to_thread(dispatch_finding_alert, db, c_fi["id"], user["email"])
+                email_alerts_sent.append({"finding_code": c_fi["code"], "delivery_status": res_em["delivery_status"], "to": res_em["routing"]["to"], "cc": res_em["routing"]["cc"]})
+            except Exception:
+                pass
+    return _json({"finding": created[0], "findings": created, "email_alerts": email_alerts_sent}, 201)
 
 
 async def handle_update_finding(request: web.Request) -> web.Response:
@@ -1590,7 +1606,17 @@ async def handle_update_finding(request: web.Request) -> web.Response:
     db.execute("UPDATE supervision_periods SET accreditation_status = ?, accreditation_notes = ? WHERE id = ?", (acc["suggested_status"], " ".join(acc["reasons"]), old["period_id"]))
 
     log_audit(db, user, "UPDATE_FINDING", "FINDING", fid, {"status": old["status"], "pending": old["contingency_pending"]}, {"status": new_status, "pending": money_str(pend)}, b.get("reason", "Actualización hallazgo"), _ip(request))
-    return _json({"finding": db.fetch_one("SELECT * FROM findings WHERE id = ?", (fid,))})
+    email_alert = None
+    es = get_email_settings(db)
+    became_notified = (new_status == "NOTIFICADO" and old["status"] != "NOTIFICADO")
+    escalated_high = (new_crit in ("ALTO", "CRITICO") and new_crit != old["criticality"] and new_status != "CERRADO")
+    if (became_notified and es.get("auto_send_on_notify")) or (escalated_high and es.get("auto_send_on_escalate")):
+        try:
+            res_em = await asyncio.to_thread(dispatch_finding_alert, db, fid, user["email"])
+            email_alert = {"delivery_status": res_em["delivery_status"], "provider": res_em["provider"], "to": res_em["routing"]["to"], "cc": res_em["routing"]["cc"], "routing_rule": res_em["routing"]["routing_rule"], "error": res_em["error"]}
+        except Exception:
+            pass
+    return _json({"finding": db.fetch_one("SELECT * FROM findings WHERE id = ?", (fid,)), "email_alert": email_alert})
 
 
 async def handle_contingencies(request: web.Request) -> web.Response:
@@ -2038,6 +2064,90 @@ async def handle_mark_notification_read(request: web.Request) -> web.Response:
     return _json({"ok": True})
 
 
+async def handle_email_config(request: web.Request) -> web.Response:
+    """View or update demo/production email routing settings (Statkraft & contractor emails)."""
+    user = _require_auth(request, {"SUPERADMIN", "COORDINATOR", "AUDITOR", "CLIENT_VIEWER"})
+    db: Database = request.app["db"]
+    if request.method == "GET":
+        settings = get_email_settings(db)
+        contractors = db.fetch_all(
+            "SELECT id, business_name, trade_name, ruc, contact_email FROM contractors ORDER BY business_name ASC"
+        )
+        stats_rows = db.fetch_all("SELECT delivery_status, COUNT(*) AS cnt FROM email_outbox GROUP BY delivery_status")
+        st_map = {r["delivery_status"]: r["cnt"] for r in stats_rows}
+        return _json({
+            "settings": settings,
+            "provider_status": get_provider_status(),
+            "contractors": contractors,
+            "stats": {
+                "total": sum(st_map.values()),
+                "sent": st_map.get("ENVIADO", 0),
+                "simulated": st_map.get("SIMULADO", 0),
+                "errors": st_map.get("ERROR", 0),
+            },
+        })
+
+    if user["role"] not in SEYSES_ROLES:
+        return _err("Solo el equipo SEYSES puede modificar la configuración de alertas por correo.", 403)
+    b = await request.json()
+    updated = update_email_settings(
+        db,
+        statkraft_email=b.get("statkraft_email", "mcencara@seyses.com"),
+        seyses_cc_email=b.get("seyses_cc_email", ""),
+        demo_override_contractor_email=b.get("demo_override_contractor_email", ""),
+        auto_send_on_create=bool(b.get("auto_send_on_create", True)),
+        auto_send_on_notify=bool(b.get("auto_send_on_notify", True)),
+        auto_send_on_escalate=bool(b.get("auto_send_on_escalate", True)),
+        updated_by=user["email"],
+    )
+    # Optionally update individual contractor emails
+    for item in b.get("contractor_emails") or []:
+        cid = item.get("id")
+        cemail = (item.get("contact_email") or "").strip()
+        if cid and cemail:
+            db.execute("UPDATE contractors SET contact_email = ?, updated_at = ? WHERE id = ?", (cemail, now_iso(), cid))
+    log_audit(db, user, "UPDATE_EMAIL_CONFIG", "SYSTEM", "email_settings", None, {"statkraft_email": updated["statkraft_email"]}, "Configuración de alertas por correo", _ip(request))
+    return _json({"settings": updated, "provider_status": get_provider_status()})
+
+
+async def handle_email_outbox(request: web.Request) -> web.Response:
+    """List dispatched / simulated email alerts with HTML preview."""
+    _require_auth(request, {"SUPERADMIN", "COORDINATOR", "AUDITOR", "CLIENT_VIEWER"})
+    db: Database = request.app["db"]
+    crit = request.rel_url.query.get("criticality")
+    clauses, params = ["1=1"], []
+    if crit:
+        clauses.append("criticality = ?")
+        params.append(crit)
+    rows = db.fetch_all(
+        f"SELECT * FROM email_outbox WHERE {' AND '.join(clauses)} ORDER BY created_at DESC LIMIT 100",
+        tuple(params),
+    )
+    return _json({"emails": rows, "provider_status": get_provider_status()})
+
+
+async def handle_send_finding_alert(request: web.Request) -> web.Response:
+    """Manually trigger a criticality-routed email alert for a finding (ideal for live demos)."""
+    user = _require_auth(request, SEYSES_ROLES)
+    db: Database = request.app["db"]
+    fid = request.match_info["id"]
+    try:
+        res = await asyncio.to_thread(dispatch_finding_alert, db, fid, user["email"])
+    except ValueError as exc:
+        return _err(str(exc), 404)
+    log_audit(db, user, "SEND_FINDING_ALERT_EMAIL", "FINDING", fid, None, {"routing": res["routing"]["routing_rule"], "to": res["routing"]["to"], "cc": res["routing"]["cc"], "status": res["delivery_status"]}, "Envío alerta por correo según criticidad", _ip(request))
+    return _json(res)
+
+
+async def handle_send_test_alert(request: web.Request) -> web.Response:
+    """Send a test email to the configured Statkraft recipient."""
+    user = _require_auth(request, SEYSES_ROLES)
+    db: Database = request.app["db"]
+    res = await asyncio.to_thread(send_test_email, db, user["email"])
+    log_audit(db, user, "SEND_TEST_EMAIL", "SYSTEM", "email_settings", None, {"status": res["delivery_status"], "provider": res["provider"]}, "Correo de prueba alertas", _ip(request))
+    return _json(res)
+
+
 async def handle_normative(request: web.Request) -> web.Response:
     user = _require_auth(request)
     db: Database = request.app["db"]
@@ -2383,9 +2493,13 @@ def create_app(db: Database) -> web.Application:
     app.router.add_put("/api/reports/{id}/approve", handle_approve_report)
     app.router.add_get("/api/reports/{id}/export", handle_export_report)
 
-    # Notifications, Normative, Audit & Docs
+    # Notifications, Email Alerts, Normative, Audit & Docs
     app.router.add_get("/api/notifications", handle_notifications)
     app.router.add_put("/api/notifications/{id}/read", handle_mark_notification_read)
+    app.router.add_route("*", "/api/alerts/email-config", handle_email_config)
+    app.router.add_get("/api/alerts/outbox", handle_email_outbox)
+    app.router.add_post("/api/alerts/findings/{id}/send", handle_send_finding_alert)
+    app.router.add_post("/api/alerts/test", handle_send_test_alert)
     app.router.add_route("*", "/api/normative", handle_normative)
     app.router.add_get("/api/audit-logs", handle_audit_logs)
     app.router.add_get("/api/audit-excel/permissions", handle_audit_excel_permissions)

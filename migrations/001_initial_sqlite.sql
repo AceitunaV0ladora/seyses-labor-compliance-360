@@ -592,6 +592,40 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TEXT NOT NULL
 );
 
+-- 14. EMAIL ALERTS CONFIGURATION & OUTBOX (CRITICALITY-BASED NOTIFICATIONS)
+CREATE TABLE IF NOT EXISTS email_settings (
+    id TEXT PRIMARY KEY,
+    statkraft_email TEXT NOT NULL DEFAULT 'mcencara@seyses.com',
+    seyses_cc_email TEXT DEFAULT '',
+    demo_override_contractor_email TEXT DEFAULT '',
+    auto_send_on_create INTEGER NOT NULL DEFAULT 1,
+    auto_send_on_notify INTEGER NOT NULL DEFAULT 1,
+    auto_send_on_escalate INTEGER NOT NULL DEFAULT 1,
+    updated_by TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_outbox (
+    id TEXT PRIMARY KEY,
+    finding_id TEXT,
+    finding_code TEXT,
+    contractor_id TEXT,
+    contractor_name TEXT,
+    period_code TEXT,
+    criticality TEXT NOT NULL,
+    risk_score INTEGER DEFAULT 0,
+    routing_rule TEXT NOT NULL, -- CONTRATISTA_CC_STATKRAFT | ALERTA_DIRECTA_STATKRAFT | PRUEBA
+    to_emails TEXT NOT NULL,
+    cc_emails TEXT DEFAULT '',
+    subject TEXT NOT NULL,
+    html_body TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'simulado', -- brevo | resend | smtp | simulado
+    delivery_status TEXT NOT NULL DEFAULT 'SIMULADO', -- ENVIADO | SIMULADO | ERROR
+    error_message TEXT,
+    triggered_by TEXT,
+    created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_workers_contractor ON workers(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_periods_contractor ON supervision_periods(contractor_id);
 CREATE INDEX IF NOT EXISTS idx_period_req_period ON period_requirements(period_id);

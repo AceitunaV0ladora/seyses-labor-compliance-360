@@ -22,5 +22,13 @@ services:
         value: "state/seyses_compliance.db.gz"
       - key: CLOUD_BACKUP_TOKEN
         sync: false
+      - key: STATKRAFT_ALERT_EMAIL
+        value: "mcencara@seyses.com"
+      - key: EMAIL_FROM_NAME
+        value: "SEYSES Labor Compliance 360"
+      - key: EMAIL_FROM
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
       - key: SESSION_SECRET
         generateValue: true

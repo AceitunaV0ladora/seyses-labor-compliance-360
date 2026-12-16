@@ -176,6 +176,43 @@ class UnitComplianceTests(unittest.TestCase):
                 u = Database(cold_db).fetch_one("SELECT full_name FROM users WHERE id = 'u1'")
                 self.assertEqual(u["full_name"], "Admin Test")
 
+    def test_criticality_email_alert_routing_and_brevo_mock(self):
+        import os
+        from unittest import mock
+        from app.engines import email_alerts as ea
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Database(Path(tmp) / "alerts.db")
+            db.init_schema()
+            st = ea.get_email_settings(db)
+            self.assertEqual(st["statkraft_email"], "mcencara@seyses.com")
+
+            # Bajo & Moderado -> To: Contratista, CC: mcencara@seyses.com
+            for crit in ("BAJO", "MEDIO"):
+                r = ea.resolve_alert_routing(crit, "admin@gamma.pe", st)
+                self.assertEqual(r["routing_rule"], "CONTRATISTA_CC_STATKRAFT")
+                self.assertEqual(r["to"], ["admin@gamma.pe"])
+                self.assertEqual(r["cc"], ["mcencara@seyses.com"])
+
+            # Alto & Crítico -> To: mcencara@seyses.com (Alerta directa Statkraft)
+            for crit in ("ALTO", "CRITICO"):
+                r = ea.resolve_alert_routing(crit, "admin@gamma.pe", st)
+                self.assertEqual(r["routing_rule"], "ALERTA_DIRECTA_STATKRAFT")
+                self.assertEqual(r["to"], ["mcencara@seyses.com"])
+                self.assertEqual(r["cc"], [])
+
+            # Mock Brevo delivery on test email
+            sent_payloads = []
+            def fake_brevo(to_l, cc_l, subj, body, f_em, f_nm, key):
+                sent_payloads.append({"to": to_l, "cc": cc_l, "subject": subj, "key": key})
+
+            with mock.patch.dict(os.environ, {"BREVO_API_KEY": "xkeysib-test", "EMAIL_FROM": "alertas@seyses.com"}, clear=False), \
+                 mock.patch.object(ea, "_deliver_via_brevo", side_effect=fake_brevo):
+                res = ea.send_test_email(db, triggered_by="admin@seyses.pe")
+                self.assertEqual(res["provider"], "brevo")
+                self.assertEqual(res["delivery_status"], "ENVIADO")
+                self.assertEqual(sent_payloads[0]["to"], ["mcencara@seyses.com"])
+
 
 class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
     @classmethod

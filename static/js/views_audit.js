@@ -190,6 +190,7 @@ const ViewsAudit = {
         </div>
         <div class="actions-row">
           <button class="btn btn-outline" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología Riesgo (P × I)</button>
+          ${isSeyses || App.user.role === "CLIENT_VIEWER" ? `<button class="btn btn-outline" onclick="App.navigate('email_alerts')">✉ Alertas y Correos</button>` : ""}
           ${isSeyses ? `<button class="btn btn-primary" onclick="ViewsAudit.openNewFindingModal()">+ Registrar Hallazgo</button>` : ""}
         </div>
       </div>
@@ -246,6 +247,7 @@ const ViewsAudit = {
                   <td>
                     <div class="actions-row">
                       ${isSeyses && fi.status !== "CERRADO" ? `
+                        <button class="btn btn-outline btn-sm" onclick="ViewsAudit.sendFindingEmailAlert('${fi.id}', '${esc(fi.code)}')" title="Enviar alerta por correo según criticidad (Bajo/Moderado: Contratista CC Statkraft · Alto/Crítico: Alerta directa Statkraft)">✉ Alerta</button>
                         <button class="btn btn-outline btn-sm" onclick="ViewsAudit.openEvaluateRiskModal('${fi.id}', '${esc(fi.code)}', ${pVal}, ${iVal})">P×I</button>
                         <button class="btn btn-outline btn-sm" onclick="ViewsAudit.quickUpdateFinding('${fi.id}', 'NOTIFICADO')">Notificar</button>
                         <button class="btn btn-teal btn-sm" onclick="ViewsAudit.quickUpdateFinding('${fi.id}', 'CERRADO')">Cerrar</button>
@@ -266,10 +268,34 @@ const ViewsAudit = {
 
   async quickUpdateFinding(id, status) {
     try {
-      await API.put(`/api/findings/${id}`, { status });
-      showToast(`Hallazgo actualizado a ${status}.`);
+      const r = await API.put(`/api/findings/${id}`, { status });
+      const ea = r.email_alert;
+      if (ea) {
+        const toTxt = (ea.to || []).join(", ");
+        const ccTxt = (ea.cc && ea.cc.length) ? ` (CC: ${ea.cc.join(", ")})` : "";
+        showToast(`Hallazgo actualizado a ${status}. Alerta ${ea.delivery_status} → Para: ${toTxt}${ccTxt}`);
+      } else {
+        showToast(`Hallazgo actualizado a ${status}.`);
+      }
       App.refresh();
     } catch (e) { showToast(e.message, true); }
+  },
+
+  async sendFindingEmailAlert(fid, code) {
+    try {
+      showToast(`Enviando alerta por correo para ${code}...`);
+      const res = await API.post(`/api/alerts/findings/${fid}/send`, {});
+      const ent = res.entry;
+      const st = res.delivery_status;
+      if (st === "ERROR") {
+        showToast(`Error enviando correo (${res.provider}): ${res.error}`, true);
+      } else {
+        showToast(`Alerta ${st} → Para: ${ent.to_emails}${ent.cc_emails ? " | CC: " + ent.cc_emails : ""}`);
+      }
+      ViewsAdmin.openEmailPreviewModal(ent);
+    } catch (e) {
+      showToast(e.message || "Error al enviar alerta por correo.", true);
+    }
   },
 
   calcRiskClient(p, i) {
