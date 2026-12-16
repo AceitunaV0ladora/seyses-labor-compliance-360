@@ -30,5 +30,13 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
+      - key: SMTP_HOST
+        value: "smtp-relay.brevo.com"
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
       - key: SESSION_SECRET
         generateValue: true

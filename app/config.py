@@ -13,6 +13,20 @@ except Exception:
     LIMA_TZ = timezone(timedelta(hours=-5))
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Load local .env automatically if present (never overrides system / Render env vars)
+_dotenv_file = BASE_DIR / ".env"
+if _dotenv_file.exists():
+    for _raw_line in _dotenv_file.read_text(encoding="utf-8").splitlines():
+        _line = _raw_line.strip()
+        if not _line or _line.startswith("#") or "=" not in _line:
+            continue
+        _k, _v = _line.split("=", 1)
+        _k = _k.strip()
+        _v = _v.strip().strip('"').strip("'")
+        if _k and _v:
+            os.environ.setdefault(_k, _v)
+
 DATA_DIR = BASE_DIR / "data"
 MIGRATIONS_DIR = BASE_DIR / "migrations"
 STATIC_DIR = BASE_DIR / "static"
