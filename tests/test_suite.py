@@ -28,6 +28,7 @@ from app.config import AUDIT_EXCEL_PATH
 from app.db import Database
 from app.engines.kpi_engine import compute_deduplicated_contingencies
 from app.engines.payroll_engine import calculate_liquidation_recalc, resolve_effective_worker_regime
+from app.engines.risk_engine import evaluate_risk
 from app.seed import seed_demo_data
 from app.security import compute_totp, verify_audit_chain
 
@@ -94,6 +95,26 @@ class UnitComplianceTests(unittest.TestCase):
         self.assertEqual(res["contingency_confirmed"], "315.49")
         self.assertEqual(res["contingency_regularized"], "50.00")
         self.assertEqual(res["contingency_pending"], "265.49")
+
+    def test_risk_evaluation_pxi_methodology(self):
+        # Bajo (1-4)
+        r_bajo = evaluate_risk(2, 2)
+        self.assertEqual(r_bajo["risk_score"], 4)
+        self.assertEqual(r_bajo["criticality"], "BAJO")
+        # Caso 01: Horas extras — Riesgo moderado (P=2 x I=3 = 6)
+        r_c1 = evaluate_risk(2, 3)
+        self.assertEqual(r_c1["risk_score"], 6)
+        self.assertEqual(r_c1["criticality"], "MEDIO")
+        self.assertEqual(r_c1["risk_label"], "Moderado")
+        # Caso 02: Horas extras — Riesgo alto (P=3 x I=4 = 12)
+        r_c2 = evaluate_risk(3, 4)
+        self.assertEqual(r_c2["risk_score"], 12)
+        self.assertEqual(r_c2["criticality"], "ALTO")
+        # Crítico (16-25): escalar inmediatamente a Statkraft
+        r_crit = evaluate_risk(4, 5)
+        self.assertEqual(r_crit["risk_score"], 20)
+        self.assertEqual(r_crit["criticality"], "CRITICO")
+        self.assertIn("Statkraft", r_crit["supervision_action"])
 
 
 class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
@@ -653,6 +674,31 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
 
         # Audit chain remains valid
         self.assertTrue(verify_audit_chain(self.db)["valid"])
+
+        # 6) Verify official P × I Risk Methodology endpoint & automatic scoring on finding creation/update
+        m_resp = await self.client.get("/api/risk-methodology", headers={"Authorization": f"Bearer {tok_admin}"})
+        self.assertEqual(m_resp.status, 200)
+        m_data = await m_resp.json()
+        self.assertEqual(len(m_data["probability_scale"]), 5)
+        self.assertEqual(len(m_data["impact_scale"]), 5)
+        self.assertEqual(len(m_data["risk_levels"]), 4)
+        self.assertEqual(len(m_data["reference_cases"]), 2)
+
+        per_row = self.db.fetch_one("SELECT id FROM supervision_periods LIMIT 1")
+        f_new = await (await self.client.post("/api/findings", headers={"Authorization": f"Bearer {tok_admin}"}, json={
+            "period_id": per_row["id"], "requirement_code": "REQ-01",
+            "finding_type": "DIFERENCIA_REMUNERATIVA", "labor_concept": "Caso 02 HE",
+            "description": "Fórmula incorrecta HHEE 5 trabajadores",
+            "probability": 3, "impact": 4, "contingency_confirmed": "371.00",
+        })).json()
+        self.assertEqual(f_new["finding"]["risk_score"], 12)
+        self.assertEqual(f_new["finding"]["criticality"], "ALTO")
+        f_upd = await (await self.client.put(f"/api/findings/{f_new['finding']['id']}", headers={"Authorization": f"Bearer {tok_admin}"}, json={
+            "probability": 4, "impact": 5,
+        })).json()
+        self.assertEqual(f_upd["finding"]["risk_score"], 20)
+        self.assertEqual(f_upd["finding"]["criticality"], "CRITICO")
+        self.assertIn("Statkraft", f_upd["finding"]["supervision_action"])
 
 
 if __name__ == "__main__":

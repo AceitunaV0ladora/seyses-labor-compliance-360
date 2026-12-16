@@ -28,6 +28,7 @@ from app.engines.crosscheck_engine import run_period_cross_checks
 from app.engines.kpi_engine import evaluate_period_accreditation
 from app.engines.ocr_extractor import save_versioned_document
 from app.engines.report_generator import create_report_record
+from app.engines.risk_engine import default_pi_for_criticality, evaluate_risk
 from app.security import generate_totp_secret, hash_password, log_audit
 
 # Exact 1-to-1 mapping from Excel 'Documentos' sheet (17 requirements) to REQ-01..REQ-17
@@ -1761,7 +1762,18 @@ def sync_audit_workbook_into_db(
         pend_amt = max(Decimal("0.00"), conf_amt - reg_amt)
 
         ftype = _map_finding_type(concepto, grupo, tipo_riesgo)
-        criticality = _map_criticality(riesgo_excel)
+        raw_p = g.get("Probabilidad")
+        raw_i = g.get("Impacto")
+        if raw_p is not None and raw_i is not None:
+            risk_eval = evaluate_risk(raw_p, raw_i)
+        else:
+            def_p, def_i = default_pi_for_criticality(_map_criticality(riesgo_excel))
+            risk_eval = evaluate_risk(def_p, def_i)
+        prob_val = risk_eval["probability"]
+        imp_val = risk_eval["impact"]
+        score_val = risk_eval["risk_score"]
+        criticality = risk_eval["criticality"]
+        sup_action = risk_eval["supervision_action"]
         status = _map_finding_status(estado_tec, riesgo_vig)
         demo_tag = _map_demo_tag(tipo_riesgo, estado_tec)
 
@@ -1796,6 +1808,10 @@ def sync_audit_workbook_into_db(
             "contingency_confirmed": money_str(conf_amt),
             "regularized_amount": money_str(reg_amt),
             "contingency_pending": money_str(pend_amt),
+            "probability": prob_val,
+            "impact": imp_val,
+            "risk_score": score_val,
+            "supervision_action": sup_action,
             "criticality": criticality,
             "status": status,
             "demo_tag": demo_tag,
@@ -1809,13 +1825,16 @@ def sync_audit_workbook_into_db(
             fid = existing_f["id"]
             diffs = _diff_fields(
                 existing_f,
-                {k: v for k, v in new_f_fields.items() if k not in ("description", "closed_at")},
+                {k: v for k, v in new_f_fields.items() if k not in ("description", "closed_at", "supervision_action")},
                 {
                     "declared_amount": "Declarado",
                     "recalculated_amount": "Recalculado",
                     "contingency_confirmed": "Confirmado",
                     "regularized_amount": "Regularizado",
                     "contingency_pending": "Pendiente",
+                    "probability": "Probabilidad (P)",
+                    "impact": "Impacto (I)",
+                    "risk_score": "Puntaje (P×I)",
                     "criticality": "Criticidad",
                     "status": "Estado",
                 },
@@ -1840,10 +1859,11 @@ def sync_audit_workbook_into_db(
                     requirement_code, criterion_code, worker_id, finding_type, labor_concept, description,
                     legal_basis, evidence_ref, declared_amount, recalculated_amount, paid_accredited_amount,
                     difference_amount, contingency_potential, contingency_confirmed, regularized_amount,
-                    contingency_pending, criticality, is_recidivist, previous_finding_id, responsible_id,
+                    contingency_pending, probability, impact, risk_score, supervision_action,
+                    criticality, is_recidivist, previous_finding_id, responsible_id,
                     detected_at, notified_at, remediation_due_date, status, contractor_response, closed_at,
                     demo_tag, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     fid,
                     hid,
@@ -1868,6 +1888,10 @@ def sync_audit_workbook_into_db(
                     money_str(conf_amt),
                     money_str(reg_amt),
                     money_str(pend_amt),
+                    prob_val,
+                    imp_val,
+                    score_val,
+                    sup_action,
                     criticality,
                     is_recidivist,
                     prev_fid,

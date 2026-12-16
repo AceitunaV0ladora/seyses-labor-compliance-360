@@ -675,12 +675,14 @@ def export_audit_workbook_bytes(
                 else ("Descuento" if fi["finding_type"] == "DIFERENCIA_PREVISIONAL" else "Ingreso")
             )
             inv_amt = abs(dec(fi["difference_amount"])) if is_inv else Decimal("0.00")
+            p_val = int(fi.get("probability") or 2)
+            i_val = int(fi.get("impact") or (4 if fi["criticality"] in ("CRITICO", "ALTO", "MEDIO") else 2))
+            sc_val = int(fi.get("risk_score") or (p_val * i_val))
             vals = [
                 fi["code"], fi["emp_name"], fi["labor_concept"],
                 _float_val(fi["contingency_confirmed"]),
                 _float_val(fi["regularized_amount"]),
-                2, 4 if fi["criticality"] in ("CRITICO", "ALTO", "MEDIO") else 2,
-                8 if fi["criticality"] in ("CRITICO", "ALTO", "MEDIO") else 4,
+                p_val, i_val, sc_val,
                 risk_lbl, _float_val(fi["contingency_pending"]),
                 fi.get("description") or "",
                 fi.get("worker_name") or "General empresa",

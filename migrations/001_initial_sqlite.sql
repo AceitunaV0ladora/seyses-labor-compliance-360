@@ -475,7 +475,11 @@ CREATE TABLE IF NOT EXISTS findings (
     contingency_confirmed TEXT NOT NULL DEFAULT '0.00',
     regularized_amount TEXT NOT NULL DEFAULT '0.00',
     contingency_pending TEXT NOT NULL DEFAULT '0.00', -- Always = confirmed - regularized
-    criticality TEXT NOT NULL, -- CRITICO | ALTO | MEDIO | BAJO
+    probability INTEGER NOT NULL DEFAULT 2, -- 1..5 (Probabilidad de recurrencia/extensión)
+    impact INTEGER NOT NULL DEFAULT 2, -- 1..5 (Gravedad de consecuencias)
+    risk_score INTEGER NOT NULL DEFAULT 4, -- P * I (1..25)
+    supervision_action TEXT, -- Acción oficial según matriz P * I
+    criticality TEXT NOT NULL, -- CRITICO (16-25) | ALTO (10-15) | MEDIO (5-9) | BAJO (1-4)
     is_recidivist INTEGER NOT NULL DEFAULT 0,
     previous_finding_id TEXT REFERENCES findings(id),
     responsible_id TEXT REFERENCES users(id),

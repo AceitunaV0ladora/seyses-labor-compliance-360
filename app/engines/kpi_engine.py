@@ -6,6 +6,7 @@ from typing import Any
 
 from app.config import dec, money_str, now_iso
 from app.db import Database
+from app.engines.risk_engine import RISK_LEVEL_BY_CODE, build_risk_matrix_5x5
 
 
 def _safe_pct(numerator: int | Decimal, denominator: int | Decimal) -> dict[str, Any]:
@@ -145,6 +146,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
                 "findings_by_requirement": [], "findings_by_criticality": [],
                 "contingencies_by_concept": [], "remediation_status": [],
                 "affected_workers_by_type": [], "risk_matrix": [],
+                "risk_matrix_5x5": build_risk_matrix_5x5([]),
             },
         }
 
@@ -347,17 +349,22 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         for k, v in sorted(by_type_workers.items(), key=lambda x: -len(x[1]))
     ]
 
-    # 7. Risk Matrix (Criticality x Exposure/Recidivism bucket)
+    # 7. Risk Matrix (Criticality summary + official 5x5 P × I Heatmap)
     risk_matrix = []
     for crit in ("CRITICO", "ALTO", "MEDIO", "BAJO"):
         open_c = [f for f in findings if f["criticality"] == crit and f["status"] != "CERRADO"]
+        rmeta = RISK_LEVEL_BY_CODE[crit]
         risk_matrix.append({
             "criticality": crit,
+            "label": rmeta["label"],
+            "range_text": rmeta["range_text"],
+            "action": rmeta["action"],
             "open_count": len(open_c),
             "recidivist_count": sum(1 for f in open_c if f["is_recidivist"]),
             "workers_affected": len({f["worker_id"] for f in open_c if f.get("worker_id")}),
             "contingency_pending": float(dec(compute_deduplicated_contingencies(open_c)["contingency_pending"])),
         })
+    risk_matrix_5x5 = build_risk_matrix_5x5(findings)
 
     return {
         "general": {
@@ -405,6 +412,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "remediation_status": remediation_status,
             "affected_workers_by_type": affected_workers_by_type,
             "risk_matrix": risk_matrix,
+            "risk_matrix_5x5": risk_matrix_5x5,
         },
     }
 

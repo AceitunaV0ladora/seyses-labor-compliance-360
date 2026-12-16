@@ -189,6 +189,7 @@ const ViewsAudit = {
           <p>Gestión de hallazgos documentales, técnicos y económicos · Contingencia pendiente deduplicada: <strong>${fmtPEN(res.contingencies.contingency_pending)}</strong></p>
         </div>
         <div class="actions-row">
+          <button class="btn btn-outline" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología Riesgo (P × I)</button>
           ${isSeyses ? `<button class="btn btn-primary" onclick="ViewsAudit.openNewFindingModal()">+ Registrar Hallazgo</button>` : ""}
         </div>
       </div>
@@ -209,12 +210,16 @@ const ViewsAudit = {
             <thead>
               <tr>
                 <th>Código / Demo</th><th>Contratista / Periodo</th><th>Req.</th><th>Trabajador</th>
-                <th>Tipo y Descripción</th><th>Criticidad</th><th class="text-right">Diferencia</th>
+                <th>Tipo y Descripción</th><th>Riesgo (P × I)</th><th class="text-right">Diferencia</th>
                 <th class="text-right">Cont. Pendiente</th><th>Límite</th><th>Estado</th><th>Acciones</th>
               </tr>
             </thead>
             <tbody>
-              ${res.findings.map(fi => `
+              ${res.findings.map(fi => {
+                const pVal = fi.probability || 2;
+                const iVal = fi.impact || 2;
+                const scVal = fi.risk_score || (pVal * iVal);
+                return `
                 <tr>
                   <td class="mono">
                     <strong>${esc(fi.code)}</strong>
@@ -228,8 +233,12 @@ const ViewsAudit = {
                     <strong>${esc(fi.labor_concept)}</strong> <span class="muted" style="font-size:11px;">(${esc(fi.finding_type)})</span>
                     <div style="font-size:12px;">${esc(fi.description)}</div>
                     <div class="muted" style="font-size:11px;">Base: ${esc(fi.legal_basis)}</div>
+                    ${fi.supervision_action ? `<div style="font-size:11px;color:var(--seyses-marine);margin-top:2px;"><strong>Acción:</strong> ${esc(fi.supervision_action)}</div>` : ""}
                   </td>
-                  <td>${badgeCriticality(fi.criticality)}</td>
+                  <td>
+                    ${badgeCriticality(fi.criticality)}
+                    <div class="mono muted" style="font-size:11px;margin-top:3px;">P=${pVal} × I=${iVal} = <strong>${scVal}</strong></div>
+                  </td>
                   <td class="text-right mono">${fmtPEN(fi.difference_amount)}</td>
                   <td class="text-right mono"><strong>${fmtPEN(fi.contingency_pending)}</strong></td>
                   <td>${fmtDatePE(fi.remediation_due_date)}</td>
@@ -237,6 +246,7 @@ const ViewsAudit = {
                   <td>
                     <div class="actions-row">
                       ${isSeyses && fi.status !== "CERRADO" ? `
+                        <button class="btn btn-outline btn-sm" onclick="ViewsAudit.openEvaluateRiskModal('${fi.id}', '${esc(fi.code)}', ${pVal}, ${iVal})">P×I</button>
                         <button class="btn btn-outline btn-sm" onclick="ViewsAudit.quickUpdateFinding('${fi.id}', 'NOTIFICADO')">Notificar</button>
                         <button class="btn btn-teal btn-sm" onclick="ViewsAudit.quickUpdateFinding('${fi.id}', 'CERRADO')">Cerrar</button>
                       ` : ""}
@@ -245,7 +255,8 @@ const ViewsAudit = {
                       ` : ""}
                     </div>
                   </td>
-                </tr>`).join("")}
+                </tr>`;
+              }).join("")}
             </tbody>
           </table>
         </div>
@@ -261,10 +272,183 @@ const ViewsAudit = {
     } catch (e) { showToast(e.message, true); }
   },
 
+  calcRiskClient(p, i) {
+    const score = Number(p) * Number(i);
+    if (score >= 16) return { score, code: "CRITICO", label: "Crítico", action: "Escalar inmediatamente a Statkraft y realizar seguimiento prioritario hasta acreditar la subsanación." };
+    if (score >= 10) return { score, code: "ALTO", label: "Alto", action: "Notificar el incumplimiento, solicitar un plan correctivo y realizar seguimiento prioritario." };
+    if (score >= 5) return { score, code: "MEDIO", label: "Moderado", action: "Solicitar evidencia de subsanación y verificar su cumplimiento." };
+    return { score, code: "BAJO", label: "Bajo", action: "Solicitar corrección ordinaria." };
+  },
+
+  renderRiskHeatmap5x5(matrix5x5) {
+    if (!matrix5x5 || !matrix5x5.length) return "";
+    const impLabels = ["1 Insignificante", "2 Menor", "3 Moderado", "4 Significativo", "5 Grave"];
+    return `
+      <table class="risk-hm-table">
+        <thead>
+          <tr>
+            <th>Prob. \\ Impacto</th>
+            ${impLabels.map(l => `<th>${esc(l)}</th>`).join("")}
+          </tr>
+        </thead>
+        <tbody>
+          ${matrix5x5.map(row => `
+            <tr>
+              <td class="risk-hm-rowlbl">${row.probability} – ${esc(row.probability_label)}</td>
+              ${row.cells.map(cell => `
+                <td class="risk-hm-cell hm-${cell.criticality}"
+                    title="P=${cell.probability} × I=${cell.impact} = ${cell.score} (${cell.risk_label}) · ${cell.open_count} hallazgo(s) abierto(s) · Pendiente: ${fmtPEN(cell.contingency_pending)}"
+                    onclick="App.navigate('findings', {criticality:'${cell.criticality}'})">
+                  <div class="risk-hm-score">${cell.score}</div>
+                  <div class="risk-hm-cnt">${cell.open_count > 0 ? cell.open_count : "·"}</div>
+                </td>`).join("")}
+            </tr>`).join("")}
+        </tbody>
+      </table>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px;font-size:11px;">
+        <span class="badge hm-BAJO">Bajo (1–4)</span>
+        <span class="badge hm-MEDIO">Moderado (5–9)</span>
+        <span class="badge hm-ALTO">Alto (10–15)</span>
+        <span class="badge hm-CRITICO">Crítico (16–25)</span>
+      </div>
+    `;
+  },
+
+  async openRiskMethodologyModal() {
+    const m = await API.get("/api/risk-methodology");
+    const c1 = m.reference_cases[0];
+    const c2 = m.reference_cases[1];
+    App.openModal("Método de Evaluación de Riesgo Laboral (P × I)", `
+      <p style="margin-top:0;font-size:12.5px;">${esc(m.purpose)}</p>
+      <div class="alert-banner alert-info" style="font-size:12.5px;">
+        <strong>Fórmula oficial:</strong> <code>${esc(m.formula)}</code> (escala 1 al 5 en ambas variables → puntaje de 1 a 25).
+      </div>
+
+      <h4 style="margin:12px 0 4px;">1. Evaluación de la Probabilidad (P)</h4>
+      <p class="muted" style="font-size:12px;margin-top:0;">${esc(m.probability_note)}</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Valor</th><th>Probabilidad</th><th>Criterio de evaluación</th><th>Ejemplo laboral 1</th><th>Ejemplo laboral 2</th></tr></thead>
+          <tbody>
+            ${m.probability_scale.map(r => `
+              <tr>
+                <td class="mono"><strong>${r.value}</strong></td>
+                <td><strong>${esc(r.level)}</strong></td>
+                <td>${esc(r.criterion)}</td>
+                <td style="font-size:11.5px;">${esc(r.example_1)}</td>
+                <td style="font-size:11.5px;">${esc(r.example_2)}</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="margin:14px 0 4px;">2. Evaluación del Impacto (I)</h4>
+      <p class="muted" style="font-size:12px;margin-top:0;">${esc(m.impact_note)}</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Valor</th><th>Impacto</th><th>Criterio de evaluación</th><th>Ejemplo laboral 1</th><th>Ejemplo laboral 2</th></tr></thead>
+          <tbody>
+            ${m.impact_scale.map(r => `
+              <tr>
+                <td class="mono"><strong>${r.value}</strong></td>
+                <td><strong>${esc(r.level)}</strong></td>
+                <td>${esc(r.criterion)}</td>
+                <td style="font-size:11.5px;">${esc(r.example_1)}</td>
+                <td style="font-size:11.5px;">${esc(r.example_2)}</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="margin:14px 0 6px;">3. Matriz de Evaluación y Acciones de Supervisión</h4>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Nivel</th><th>Puntaje (P × I)</th><th>Acción de supervisión laboral</th></tr></thead>
+          <tbody>
+            ${m.risk_levels.map(rl => `
+              <tr>
+                <td>${badgeCriticality(rl.code)}</td>
+                <td class="mono"><strong>${esc(rl.range_text)}</strong></td>
+                <td>${esc(rl.action)}</td>
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+
+      <h4 style="margin:14px 0 6px;">4. Casos de Referencia</h4>
+      <div class="risk-pi-preview">
+        <strong>${esc(c1.title)}</strong> — ${esc(c1.summary)}<br>
+        <span class="mono">P=${c1.probability}</span> (${esc(c1.probability_reason)}) × <span class="mono">I=${c1.impact}</span> (${esc(c1.impact_reason)}) = <strong>${c1.score} (${esc(c1.level_label)})</strong>.<br>
+        <strong>Acción:</strong> ${esc(c1.action)}
+      </div>
+      <div class="risk-pi-preview">
+        <strong>${esc(c2.title)}</strong> — ${esc(c2.summary)}<br>
+        <span class="mono">P=${c2.probability}</span> (${esc(c2.probability_reason)}) × <span class="mono">I=${c2.impact}</span> (${esc(c2.impact_reason)}) = <strong>${c2.score} (${esc(c2.level_label)})</strong> (5 trabajadores, diferencia total S/ 371.00).<br>
+        <strong>Acción:</strong> ${esc(c2.action)}
+      </div>
+    `);
+  },
+
+  openEvaluateRiskModal(fid, code, curP, curI) {
+    const pOpts = [
+      [1, "1 – Muy baja: Caso aislado, sin antecedentes y con controles eficaces"],
+      [2, "2 – Baja: Incidencia ocasional, con controles mayormente eficaces"],
+      [3, "3 – Media: Deficiencia en el proceso con posibilidad de extensión"],
+      [4, "4 – Alta: Incumplimiento recurrente o que afecta a varios trabajadores"],
+      [5, "5 – Muy alta: Deficiencia sistémica o ausencia generalizada de controles"],
+    ];
+    const iOpts = [
+      [1, "1 – Insignificante: Incidencia formal sin afectación acreditada de derechos"],
+      [2, "2 – Menor: Deficiencia documental o afectación limitada"],
+      [3, "3 – Moderado: Afectación económica individual"],
+      [4, "4 – Significativo: Afectación económica significativa o colectiva"],
+      [5, "5 – Grave: Vulneración grave o falta de cobertura obligatoria (ej. SCTR)"],
+    ];
+    App.openModal(`Evaluar Riesgo (P × I) – ${code}`, `
+      <form id="eval-risk-form">
+        <div class="form-group">
+          <label>Probabilidad (P) – Posibilidad de recurrencia o extensión</label>
+          <select name="probability" id="eval-p">${pOpts.map(([v, l]) => `<option value="${v}" ${v === curP ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+        </div>
+        <div class="form-group">
+          <label>Impacto (I) – Gravedad de las consecuencias</label>
+          <select name="impact" id="eval-i">${iOpts.map(([v, l]) => `<option value="${v}" ${v === curI ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+        </div>
+        <div id="eval-pi-preview" class="risk-pi-preview"></div>
+        <div class="form-group"><label>Sustento técnico de evaluación</label><input name="reason" placeholder="Ej. Incidencia ocasional con afectación individual" /></div>
+        <button type="submit" class="btn btn-teal btn-block">Guardar Evaluación P × I</button>
+      </form>
+    `);
+    const updatePrev = () => {
+      const p = document.getElementById("eval-p").value;
+      const i = document.getElementById("eval-i").value;
+      const r = ViewsAudit.calcRiskClient(p, i);
+      document.getElementById("eval-pi-preview").innerHTML = `
+        <strong>Resultado: P=${p} × I=${i} = ${r.score}</strong> → ${badgeCriticality(r.code)}<br>
+        <span class="muted">Acción de supervisión:</span> ${esc(r.action)}
+      `;
+    };
+    document.getElementById("eval-p").onchange = updatePrev;
+    document.getElementById("eval-i").onchange = updatePrev;
+    updatePrev();
+    document.getElementById("eval-risk-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(ev.target).entries());
+      fd.probability = Number(fd.probability);
+      fd.impact = Number(fd.impact);
+      try {
+        await API.put(`/api/findings/${fid}`, fd);
+        showToast("Evaluación de riesgo P × I actualizada.");
+        App.closeModal();
+        App.refresh();
+      } catch (e) { showToast(e.message, true); }
+    };
+  },
+
   async openNewFindingModal() {
     const perRes = await API.get("/api/periods", App.getFilters());
     const catRes = await API.get("/api/requirements/catalog");
-    App.openModal("Registrar Observación / Hallazgo Laboral", `
+    App.openModal("Registrar Observación / Hallazgo Laboral (P × I)", `
       <form id="new-finding-form">
         <div class="form-grid-2">
           <div class="form-group">
@@ -280,36 +464,48 @@ const ViewsAudit = {
             </select>
           </div>
         </div>
+        <div class="form-group">
+          <label>Tipo de Observación</label>
+          <select name="finding_type">
+            <option value="DIFERENCIA_REMUNERATIVA">Diferencia remunerativa</option>
+            <option value="DIFERENCIA_PREVISIONAL">Diferencia previsional</option>
+            <option value="DIFERENCIA_BENEFICIOS_SOCIALES">Diferencia beneficios sociales</option>
+            <option value="FALTA_COBERTURA_ACREDITADA">Falta de cobertura acreditada</option>
+            <option value="PAGO_NO_ACREDITADO">Pago no acreditado</option>
+            <option value="PAGO_INCOMPLETO">Pago incompleto</option>
+            <option value="DOCUMENTO_VENCIDO">Documento vencido</option>
+            <option value="TRABAJADOR_OMITIDO">Trabajador omitido</option>
+            <option value="INCONSISTENCIA_CONTRACTUAL">Inconsistencia contractual</option>
+          </select>
+        </div>
         <div class="form-grid-2">
           <div class="form-group">
-            <label>Tipo de Observación</label>
-            <select name="finding_type">
-              <option value="DIFERENCIA_REMUNERATIVA">Diferencia remunerativa</option>
-              <option value="DIFERENCIA_PREVISIONAL">Diferencia previsional</option>
-              <option value="DIFERENCIA_BENEFICIOS_SOCIALES">Diferencia beneficios sociales</option>
-              <option value="FALTA_COBERTURA_ACREDITADA">Falta de cobertura acreditada</option>
-              <option value="PAGO_NO_ACREDITADO">Pago no acreditado</option>
-              <option value="PAGO_INCOMPLETO">Pago incompleto</option>
-              <option value="DOCUMENTO_VENCIDO">Documento vencido</option>
-              <option value="TRABAJADOR_OMITIDO">Trabajador omitido</option>
-              <option value="INCONSISTENCIA_CONTRACTUAL">Inconsistencia contractual</option>
+            <label>Probabilidad (P: 1–5)</label>
+            <select name="probability" id="nf-p">
+              <option value="1">1 – Muy baja (caso aislado)</option>
+              <option value="2" selected>2 – Baja (ocasional)</option>
+              <option value="3">3 – Media (deficiencia proceso)</option>
+              <option value="4">4 – Alta (recurrente / varios)</option>
+              <option value="5">5 – Muy alta (sistémica)</option>
             </select>
           </div>
           <div class="form-group">
-            <label>Criticidad</label>
-            <select name="criticality">
-              <option value="CRITICO">CRÍTICO</option>
-              <option value="ALTO" selected>ALTO</option>
-              <option value="MEDIO">MEDIO</option>
-              <option value="BAJO">BAJO</option>
+            <label>Impacto (I: 1–5)</label>
+            <select name="impact" id="nf-i">
+              <option value="1">1 – Insignificante (formal)</option>
+              <option value="2">2 – Menor (documental)</option>
+              <option value="3" selected>3 – Moderado (afect. individual)</option>
+              <option value="4">4 – Significativo (colectiva)</option>
+              <option value="5">5 – Grave (derechos / SCTR)</option>
             </select>
           </div>
         </div>
+        <div id="nf-pi-preview" class="risk-pi-preview"></div>
         <div class="form-group"><label>Concepto Laboral</label><input name="labor_concept" required placeholder="Ej. Horas extras 25%/35% no abonadas" /></div>
         <div class="form-group"><label>Descripción Técnica</label><textarea name="description" rows="3" required></textarea></div>
         <div class="form-grid-2">
           <div class="form-group"><label>Base Normativa</label><input name="legal_basis" value="D.S. N.° 007-2002-TR" /></div>
-          <div class="form-group"><label>Fecha Límite Subsanación</label><input type="date" name="remediation_due_date" value="2027-03-25" /></div>
+          <div class="form-group"><label>Fecha Límite Subsanación</label><input type="date" name="remediation_due_date" value="2027-03-31" /></div>
         </div>
         <div class="form-grid-2">
           <div class="form-group"><label>Contingencia Potencial (PEN)</label><input type="number" step="0.01" name="contingency_potential" value="0.00" /></div>
@@ -318,13 +514,27 @@ const ViewsAudit = {
         <button type="submit" class="btn btn-primary btn-block">Guardar y Notificar Hallazgo</button>
       </form>
     `);
+    const updateNewPrev = () => {
+      const p = document.getElementById("nf-p").value;
+      const i = document.getElementById("nf-i").value;
+      const r = ViewsAudit.calcRiskClient(p, i);
+      document.getElementById("nf-pi-preview").innerHTML = `
+        <strong>Nivel calculado: P=${p} × I=${i} = ${r.score}</strong> → ${badgeCriticality(r.code)}<br>
+        <span class="muted">Acción:</span> ${esc(r.action)}
+      `;
+    };
+    document.getElementById("nf-p").onchange = updateNewPrev;
+    document.getElementById("nf-i").onchange = updateNewPrev;
+    updateNewPrev();
     document.getElementById("new-finding-form").onsubmit = async (ev) => {
       ev.preventDefault();
       const fd = Object.fromEntries(new FormData(ev.target).entries());
+      fd.probability = Number(fd.probability);
+      fd.impact = Number(fd.impact);
       fd.status = "NOTIFICADO";
       try {
         await API.post("/api/findings", fd);
-        showToast("Hallazgo registrado y notificado al contratista.");
+        showToast("Hallazgo registrado con evaluación P × I y notificado al contratista.");
         App.closeModal();
         App.refresh();
       } catch (e) { showToast(e.message, true); }

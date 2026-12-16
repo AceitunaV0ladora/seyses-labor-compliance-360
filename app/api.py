@@ -44,6 +44,12 @@ from app.engines.report_generator import (
     export_report_pdf,
     export_report_xlsx,
 )
+from app.engines.risk_engine import (
+    build_risk_matrix_5x5,
+    default_pi_for_criticality,
+    evaluate_risk,
+    get_risk_methodology_payload,
+)
 from app.security import (
     CLIENT_ROLES,
     CONTRACTOR_ROLES,
@@ -1440,7 +1446,11 @@ async def handle_findings(request: web.Request) -> web.Response:
         if user["role"] == "CLIENT_VIEWER":
             for r in rows:
                 r["worker_dni"] = mask_dni(r["worker_dni"])
-        return _json({"findings": rows, "contingencies": compute_deduplicated_contingencies(rows)})
+        return _json({
+            "findings": rows,
+            "contingencies": compute_deduplicated_contingencies(rows),
+            "risk_matrix_5x5": build_risk_matrix_5x5(rows),
+        })
 
     # POST create finding (SEYSES only)
     if user["role"] not in SEYSES_ROLES:
@@ -1470,15 +1480,23 @@ async def handle_findings(request: web.Request) -> web.Response:
         status = item.get("status", "CONFIRMADO")
         notified_at = now if status in ("NOTIFICADO", "EN_SUBSANACION") else None
 
+        # Evaluate P × I deterministically (if P/I supplied, derive criticality & action automatically)
+        if item.get("probability") is not None and item.get("impact") is not None:
+            r_eval = evaluate_risk(item["probability"], item["impact"])
+        else:
+            dp, di = default_pi_for_criticality(item.get("criticality", "ALTO"))
+            r_eval = evaluate_risk(dp, di)
+
         db.execute(
             """INSERT INTO findings
                (id, code, obligation_uid, client_id, project_id, contractor_id, period_id,
                 requirement_code, criterion_code, worker_id, finding_type, labor_concept, description,
                 legal_basis, evidence_ref, declared_amount, recalculated_amount, paid_accredited_amount,
                 difference_amount, contingency_potential, contingency_confirmed, regularized_amount,
-                contingency_pending, criticality, is_recidivist, responsible_id, detected_at,
+                contingency_pending, probability, impact, risk_score, supervision_action,
+                criticality, is_recidivist, responsible_id, detected_at,
                 notified_at, remediation_due_date, status, demo_tag, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 fid, code, ouid, p["client_id"], p["project_id"], p["contractor_id"], p["id"],
                 rc, item.get("criterion_code"), item.get("worker_id") or None,
@@ -1487,7 +1505,8 @@ async def handle_findings(request: web.Request) -> web.Response:
                 money_str(decl), money_str(recalc),
                 money_str(item["paid_accredited_amount"]) if item.get("paid_accredited_amount") is not None else None,
                 money_str(diff), money_str(pot), money_str(conf), money_str(reg), money_str(pend),
-                item.get("criticality", "ALTO"), int(bool(item.get("is_recidivist", False))),
+                r_eval["probability"], r_eval["impact"], r_eval["risk_score"], r_eval["supervision_action"],
+                r_eval["criticality"], int(bool(item.get("is_recidivist", False))),
                 user["id"], now, notified_at, item.get("remediation_due_date", "2027-03-25"),
                 status, item.get("demo_tag"), now, now,
             ),
@@ -1501,9 +1520,9 @@ async def handle_findings(request: web.Request) -> web.Response:
             db.execute(
                 """INSERT INTO notifications (id, contractor_id, title, message, severity, link_module, link_entity_id, is_read, created_at)
                    VALUES (?, ?, ?, ?, ?, 'findings', ?, 0, ?)""",
-                (new_id(), p["contractor_id"], f"Nueva Observación {code} ({rc})", item["description"][:180], "CRITICAL" if item.get("criticality") == "CRITICO" else "WARNING", fid, now),
+                (new_id(), p["contractor_id"], f"Nueva Observación {code} ({rc})", item["description"][:180], "CRITICAL" if r_eval["criticality"] == "CRITICO" else "WARNING", fid, now),
             )
-        log_audit(db, user, "CREATE_FINDING", "FINDING", fid, None, {"code": code, "criticality": item.get("criticality"), "confirmed": money_str(conf)}, "Registro hallazgo", _ip(request))
+        log_audit(db, user, "CREATE_FINDING", "FINDING", fid, None, {"code": code, "P": r_eval["probability"], "I": r_eval["impact"], "score": r_eval["risk_score"], "criticality": r_eval["criticality"], "confirmed": money_str(conf)}, "Registro hallazgo", _ip(request))
         created.append(db.fetch_one("SELECT * FROM findings WHERE id = ?", (fid,)))
     return _json({"finding": created[0], "findings": created}, 201)
 
@@ -1518,7 +1537,25 @@ async def handle_update_finding(request: web.Request) -> web.Response:
     b = await request.json()
     now = now_iso()
     new_status = b.get("status", old["status"])
-    new_crit = b.get("criticality", old["criticality"])
+    if b.get("probability") is not None or b.get("impact") is not None:
+        r_eval = evaluate_risk(
+            b.get("probability", old.get("probability", 2)),
+            b.get("impact", old.get("impact", 2)),
+        )
+        new_prob, new_imp, new_score = r_eval["probability"], r_eval["impact"], r_eval["risk_score"]
+        new_crit, new_action = r_eval["criticality"], r_eval["supervision_action"]
+    elif b.get("criticality") and b["criticality"] != old["criticality"]:
+        dp, di = default_pi_for_criticality(b["criticality"])
+        r_eval = evaluate_risk(dp, di)
+        new_prob, new_imp, new_score = r_eval["probability"], r_eval["impact"], r_eval["risk_score"]
+        new_crit, new_action = r_eval["criticality"], r_eval["supervision_action"]
+    else:
+        new_prob = old.get("probability", 2)
+        new_imp = old.get("impact", 2)
+        new_score = old.get("risk_score", new_prob * new_imp)
+        new_crit = old["criticality"]
+        new_action = old.get("supervision_action") or evaluate_risk(new_prob, new_imp)["supervision_action"]
+
     pot = dec(b.get("contingency_potential", old["contingency_potential"]))
     conf = dec(b.get("contingency_confirmed", old["contingency_confirmed"]))
     reg = dec(b.get("regularized_amount", old["regularized_amount"]))
@@ -1528,11 +1565,12 @@ async def handle_update_finding(request: web.Request) -> web.Response:
 
     db.execute(
         """UPDATE findings
-           SET status = ?, criticality = ?, contingency_potential = ?, contingency_confirmed = ?,
+           SET status = ?, probability = ?, impact = ?, risk_score = ?, supervision_action = ?,
+               criticality = ?, contingency_potential = ?, contingency_confirmed = ?,
                regularized_amount = ?, contingency_pending = ?, notified_at = ?, closed_at = ?,
                reevaluation_result = COALESCE(?, reevaluation_result), updated_at = ?
            WHERE id = ?""",
-        (new_status, new_crit, money_str(pot), money_str(conf), money_str(reg), money_str(pend), notified_at, closed_at, b.get("reevaluation_result"), now, fid),
+        (new_status, new_prob, new_imp, new_score, new_action, new_crit, money_str(pot), money_str(conf), money_str(reg), money_str(pend), notified_at, closed_at, b.get("reevaluation_result"), now, fid),
     )
     if new_status == "NOTIFICADO" and old["status"] != "NOTIFICADO":
         db.execute(
@@ -2020,6 +2058,12 @@ async def handle_normative(request: web.Request) -> web.Response:
     return _json({"parameter": db.fetch_one("SELECT * FROM normative_parameters WHERE id = ?", (pid,))}, 201)
 
 
+async def handle_risk_methodology(request: web.Request) -> web.Response:
+    """Return official SEYSES Labor Risk Evaluation Methodology (P 1-5, I 1-5, Matrix 5x5, Actions & Cases)."""
+    _require_auth(request)
+    return _json(get_risk_methodology_payload())
+
+
 async def handle_audit_logs(request: web.Request) -> web.Response:
     user = _require_auth(request, {"SUPERADMIN", "COORDINATOR", "AUDITOR"})
     db: Database = request.app["db"]
@@ -2250,6 +2294,7 @@ def create_app(db: Database) -> web.Application:
     app.router.add_get("/api/cross-checks", handle_list_cross_checks)
 
     # Findings, Contingencies & Remediations
+    app.router.add_get("/api/risk-methodology", handle_risk_methodology)
     app.router.add_route("*", "/api/findings", handle_findings)
     app.router.add_put("/api/findings/{id}", handle_update_finding)
     app.router.add_get("/api/contingencies", handle_contingencies)

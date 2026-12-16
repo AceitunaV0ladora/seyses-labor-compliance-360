@@ -755,9 +755,33 @@ a:hover { text-decoration: underline; }
 
 .modal-backdrop { display: flex; align-items: center; justify-content: center; padding: 20px; }
 .modal-box {
-  background: var(--surface); border-radius: var(--radius); width: min(620px, 96vw);
+  background: var(--surface); border-radius: var(--radius); width: min(760px, 96vw);
   border-top: 4px solid var(--seyses-marine);
   max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3);
+}
+
+/* 5x5 Labor Risk Matrix Heatmap (P × I) */
+.risk-hm-table { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 11.5px; }
+.risk-hm-table th { background: transparent; color: var(--muted); font-size: 10.5px; text-align: center; padding: 4px; border: none; }
+.risk-hm-rowlbl { text-align: right !important; white-space: nowrap; font-weight: 700; color: var(--text) !important; padding-right: 8px !important; }
+.risk-hm-cell {
+  text-align: center; border-radius: 6px; padding: 6px 4px; cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease; border: 1px solid transparent;
+}
+.risk-hm-cell:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.14); }
+.risk-hm-score { font-size: 10px; opacity: 0.78; font-weight: 700; }
+.risk-hm-cnt { font-size: 14px; font-weight: 800; line-height: 1.15; }
+.hm-BAJO { background: rgba(127, 194, 150, 0.28); color: #166534; border-color: rgba(22, 101, 52, 0.18); }
+.hm-MEDIO { background: rgba(250, 204, 21, 0.28); color: #854D0E; border-color: rgba(133, 77, 14, 0.22); }
+.hm-ALTO { background: rgba(249, 115, 22, 0.28); color: #9A3412; border-color: rgba(154, 52, 18, 0.25); }
+.hm-CRITICO { background: rgba(220, 38, 38, 0.26); color: #991B1B; border-color: rgba(153, 27, 27, 0.30); }
+[data-theme="dark"] .hm-BAJO { background: rgba(34, 197, 94, 0.22); color: #86EFAC; }
+[data-theme="dark"] .hm-MEDIO { background: rgba(234, 179, 8, 0.24); color: #FDE047; }
+[data-theme="dark"] .hm-ALTO { background: rgba(249, 115, 22, 0.28); color: #FDBA74; }
+[data-theme="dark"] .hm-CRITICO { background: rgba(239, 68, 68, 0.30); color: #FCA5A5; }
+.risk-pi-preview {
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface-alt); margin: 10px 0 12px; font-size: 12.5px;
 }
 
 /* TOAST */

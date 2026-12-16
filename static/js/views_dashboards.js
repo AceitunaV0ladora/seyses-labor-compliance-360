@@ -130,14 +130,18 @@ const ViewsDashboards = {
         </div>
 
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Matriz de Riesgos y Exposición</h3><span class="muted">Plazos: ${esc(g.cumplimiento_plazos.display)}</span></div>
-          <div class="table-wrap">
+          <div class="card-header">
+            <h3 class="card-title">Matriz de Evaluación de Riesgo Laboral (P × I)</h3>
+            <button class="btn btn-outline btn-sm" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología</button>
+          </div>
+          ${ViewsAudit.renderRiskHeatmap5x5(ch.risk_matrix_5x5)}
+          <div class="table-wrap" style="margin-top:12px;">
             <table>
-              <thead><tr><th>Nivel de Criticidad</th><th>Abiertos</th><th>Reincidencias</th><th>Trab. Afectados</th><th class="text-right">Contingencia Pendiente</th></tr></thead>
+              <thead><tr><th>Nivel (Puntaje)</th><th>Abiertos</th><th>Reinc.</th><th>Trab.</th><th class="text-right">Pendiente</th></tr></thead>
               <tbody>
                 ${ch.risk_matrix.map(rm => `
-                  <tr style="cursor:pointer;" onclick="App.navigate('findings', {criticality:'${rm.criticality}'})">
-                    <td>${badgeCriticality(rm.criticality)}</td>
+                  <tr style="cursor:pointer;" onclick="App.navigate('findings', {criticality:'${rm.criticality}'})" title="${esc(rm.action || "")}">
+                    <td>${badgeCriticality(rm.criticality)} <span class="mono muted" style="font-size:10.5px;">(${esc(rm.range_text || "")})</span></td>
                     <td><strong>${rm.open_count}</strong></td>
                     <td>${rm.recidivist_count}</td>
                     <td>${rm.workers_affected}</td>

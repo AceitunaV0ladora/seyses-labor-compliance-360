@@ -43,6 +43,16 @@ class Database:
         sql = sql_path.read_text(encoding="utf-8")
         with self.session() as conn:
             conn.executescript(sql)
+            # Idempotent schema upgrade for existing DBs: add P×I risk evaluation columns on findings
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(findings)").fetchall()}
+            if "probability" not in cols:
+                conn.execute("ALTER TABLE findings ADD COLUMN probability INTEGER NOT NULL DEFAULT 2")
+            if "impact" not in cols:
+                conn.execute("ALTER TABLE findings ADD COLUMN impact INTEGER NOT NULL DEFAULT 2")
+            if "risk_score" not in cols:
+                conn.execute("ALTER TABLE findings ADD COLUMN risk_score INTEGER NOT NULL DEFAULT 4")
+            if "supervision_action" not in cols:
+                conn.execute("ALTER TABLE findings ADD COLUMN supervision_action TEXT")
 
     def fetch_all(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
         with self.session() as conn:

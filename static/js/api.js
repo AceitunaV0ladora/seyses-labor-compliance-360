@@ -96,7 +96,8 @@ function esc(str) {
 
 function badgeCriticality(c) {
   const map = { CRITICO: "badge-red", ALTO: "badge-amber", MEDIO: "badge-blue", BAJO: "badge-gray" };
-  return `<span class="badge ${map[c] || "badge-gray"}">${esc(c)}</span>`;
+  const lbl = { CRITICO: "CRÍTICO", ALTO: "ALTO", MEDIO: "MODERADO", BAJO: "BAJO" };
+  return `<span class="badge ${map[c] || "badge-gray"}">${esc(lbl[c] || c)}</span>`;
 }
 
 function badgeStatus(st) {
