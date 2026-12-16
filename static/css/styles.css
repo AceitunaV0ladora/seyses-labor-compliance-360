@@ -74,7 +74,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { max-width: 100%; overflow-x: hidden; }
+html, body { max-width: 100%; overflow-x: clip; }
 body {
   margin: 0;
   font-family: var(--font-primary);
@@ -404,12 +404,22 @@ h1, h2, h3, h4 {
   color: #E8EFF2;
   display: flex;
   flex-direction: column;
-  position: sticky;
+  position: fixed;
   top: 0;
+  left: 0;
+  bottom: 0;
   height: 100vh;
+  height: 100dvh;
+  z-index: 30;
   overflow-y: auto;
   border-right: 1px solid rgba(191, 206, 213, 0.16);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(191, 206, 213, 0.32) transparent;
 }
+.sidebar::-webkit-scrollbar { width: 6px; }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
+.sidebar::-webkit-scrollbar-thumb { background: rgba(191, 206, 213, 0.3); border-radius: 3px; }
+.sidebar::-webkit-scrollbar-thumb:hover { background: rgba(191, 206, 213, 0.5); }
 .sidebar-header {
   /* Generous 2x clear-space padding around official SEYSES logo */
   padding: 20px 20px 16px;
@@ -478,7 +488,15 @@ h1, h2, h3, h4 {
 .brand-palette-dots { display: flex; gap: 4px; }
 .brand-palette-dots span { width: 8px; height: 8px; display: inline-block; }
 
-.main-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.main-area {
+  flex: 1;
+  min-width: 0;
+  margin-left: 266px;
+  width: calc(100% - 266px);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
 .topbar {
   background: var(--surface);
   border-bottom: 1px solid var(--border-strong);
@@ -898,6 +916,7 @@ a:hover { text-decoration: underline; }
 
 @media (max-width: 1280px) {
   .sidebar { width: 236px; }
+  .main-area { margin-left: 236px; width: calc(100% - 236px); }
   .content-area { padding: 18px 20px 32px; }
   .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -909,8 +928,9 @@ a:hover { text-decoration: underline; }
 @media (max-width: 980px) {
   .login-screen { grid-template-columns: 1fr; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
-  .sidebar { position: fixed; left: -275px; width: 266px; z-index: 40; transition: 0.2s; }
+  .sidebar { position: fixed; left: -275px; width: 266px; z-index: 40; transition: left 0.2s ease; }
   .sidebar.open { left: 0; }
+  .main-area { margin-left: 0; width: 100%; }
   .mobile-menu-btn { display: inline-flex; }
 }
 
