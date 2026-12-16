@@ -117,8 +117,8 @@ h1, h2, h3, h4 {
   padding: 6px 0;
 }
 .login-seyses-logo {
-  height: 68px;
-  max-width: 145px;
+  height: 52px;
+  max-width: 210px;
   width: auto;
   display: block;
   object-fit: contain;
@@ -149,8 +149,8 @@ h1, h2, h3, h4 {
   object-fit: contain;
 }
 .card-seyses-logo {
-  height: 40px;
-  max-width: 100px;
+  height: 36px;
+  max-width: 150px;
   width: auto;
   display: block;
   object-fit: contain;
@@ -162,8 +162,8 @@ h1, h2, h3, h4 {
   justify-content: center;
 }
 .sidebar-seyses-logo {
-  height: 54px;
-  max-width: 130px;
+  height: 44px;
+  max-width: 185px;
   width: auto;
   display: block;
   object-fit: contain;
