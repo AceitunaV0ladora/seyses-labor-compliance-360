@@ -1708,8 +1708,6 @@ async def handle_review_remediation(request: web.Request) -> web.Response:
     if decision not in {"APROBADA", "APROBADA_PARCIAL", "RECHAZADA", "ESCALADA"}:
         return _err("Decisión de reevaluación inválida.", 400)
     now = now_iso()
-    custom_rem_dt = (b.get("remediation_date") or "").strip()
-    effective_rem_ts = f"{custom_rem_dt[:10]}T12:00:00-05:00" if len(custom_rem_dt) >= 10 else now
     approved_amt = dec(b.get("approved_regularized_amount", rem["claimed_regularized_amount"] if decision == "APROBADA" else "0"))
     comment = b.get("reviewer_comment", "")
 
@@ -1718,7 +1716,7 @@ async def handle_review_remediation(request: web.Request) -> web.Response:
            SET review_status = ?, approved_regularized_amount = ?, reviewer_id = ?,
                reviewer_comment = ?, reviewed_at = ?
            WHERE id = ?""",
-        (decision, money_str(approved_amt), user["id"], comment, effective_rem_ts, rem_id),
+        (decision, money_str(approved_amt), user["id"], comment, now, rem_id),
     )
 
     new_reg = dec(fi["regularized_amount"]) + (approved_amt if decision in ("APROBADA", "APROBADA_PARCIAL") else Decimal("0.00"))
@@ -1734,7 +1732,7 @@ async def handle_review_remediation(request: web.Request) -> web.Response:
         "ESCALADA": "ESCALADO",
     }
     new_finding_status = status_map[decision]
-    closed_at = effective_rem_ts if new_finding_status == "CERRADO" else None
+    closed_at = now if new_finding_status == "CERRADO" else None
 
     db.execute(
         """UPDATE findings

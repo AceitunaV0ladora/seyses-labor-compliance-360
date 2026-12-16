@@ -710,10 +710,8 @@ const ViewsAudit = {
             <option value="ESCALADA">Escalar Caso al Coordinador / Cliente</option>
           </select>
         </div>
-        <div class="form-grid-2">
-          <div class="form-group"><label>Importe Regularizado Acreditado (PEN)</label><input type="number" step="0.01" name="approved_regularized_amount" value="${claimedAmt || "0.00"}" /></div>
-          <div class="form-group"><label>Fecha de Subsanación</label><input type="date" name="remediation_date" value="${new Date().toISOString().slice(0, 10)}" /></div>
-        </div>
+        <div class="form-group"><label>Importe Regularizado Acreditado (PEN)</label><input type="number" step="0.01" name="approved_regularized_amount" value="${claimedAmt || "0.00"}" /></div>
+        <div class="muted" style="font-size:11.5px;margin-bottom:10px;">La fecha de subsanación se registrará automáticamente con la fecha y hora actual del servidor al guardar la aprobación.</div>
         <div class="form-group"><label>Comentario Técnico del Auditor</label><textarea name="reviewer_comment" rows="3" required placeholder="Resultado de comparación de versiones y validación de pago..."></textarea></div>
         <button type="submit" class="btn btn-teal btn-block">Registrar Decisión y Recalcular Dashboard</button>
       </form>
