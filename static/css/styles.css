@@ -74,6 +74,7 @@
 }
 
 * { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: hidden; }
 body {
   margin: 0;
   font-family: var(--font-primary);
@@ -617,6 +618,7 @@ h1, h2, h3, h4 {
 
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.grid-2 > *, .grid-3 > * { min-width: 0; }
 
 .card {
   background: var(--surface);
@@ -625,6 +627,9 @@ h1, h2, h3, h4 {
   padding: 16px 18px;
   box-shadow: var(--shadow);
   margin-bottom: 16px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 .card-header {
   display: flex;
@@ -646,7 +651,7 @@ h1, h2, h3, h4 {
 [data-theme="dark"] .card-title { color: #FFFFFF; }
 
 /* TABLES */
-.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); border-radius: var(--radius); }
 table { width: 100%; border-collapse: collapse; font-size: 12.6px; }
 th {
   background: var(--surface-tint);
@@ -760,17 +765,79 @@ a:hover { text-decoration: underline; }
   max-height: 90vh; display: flex; flex-direction: column; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3);
 }
 
-/* 5x5 Labor Risk Matrix Heatmap (P × I) */
-.risk-hm-table { width: 100%; border-collapse: separate; border-spacing: 4px; font-size: 11.5px; }
-.risk-hm-table th { background: transparent; color: var(--muted); font-size: 10.5px; text-align: center; padding: 4px; border: none; }
-.risk-hm-rowlbl { text-align: right !important; white-space: nowrap; font-weight: 700; color: var(--text) !important; padding-right: 8px !important; }
+/* 5x5 Labor Risk Matrix Heatmap (P × I) — Fully Responsive */
+.risk-hm-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  container-type: inline-size;
+  container-name: risk-hm;
+}
+.risk-hm-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 4px;
+  font-size: 11.5px;
+  min-width: 320px;
+}
+.risk-hm-table tbody tr:hover { background: transparent; }
+.risk-hm-col-lbl { width: 20%; }
+.risk-hm-col-cell { width: 16%; }
+.risk-hm-table th {
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-align: center;
+  padding: 4px 2px;
+  border: none;
+  white-space: normal;
+  line-height: 1.2;
+  vertical-align: bottom;
+  letter-spacing: 0.02em;
+  overflow-wrap: break-word;
+}
+.risk-hm-corner { text-align: right !important; padding-right: 6px !important; font-size: 9.5px !important; }
+.hm-hd-num { display: block; font-size: 11px; font-weight: 800; color: var(--text); margin-bottom: 1px; }
+.hm-hd-full { display: block; }
+.hm-hd-short { display: none; }
+.risk-hm-rowlbl {
+  text-align: right !important;
+  white-space: normal;
+  font-weight: 700;
+  color: var(--text) !important;
+  padding: 4px 6px 4px 2px !important;
+  font-size: 11px;
+  line-height: 1.2;
+  border-bottom: none !important;
+}
+.hm-row-num {
+  display: inline-block;
+  font-family: Consolas, "Courier New", monospace;
+  font-weight: 800;
+  margin-right: 3px;
+}
 .risk-hm-cell {
-  text-align: center; border-radius: 6px; padding: 6px 4px; cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease; border: 1px solid transparent;
+  text-align: center;
+  border-radius: 6px;
+  padding: 6px 2px;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  border: 1px solid transparent;
+  border-bottom-width: 1px !important;
 }
 .risk-hm-cell:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0,0,0,0.14); }
 .risk-hm-score { font-size: 10px; opacity: 0.78; font-weight: 700; }
 .risk-hm-cnt { font-size: 14px; font-weight: 800; line-height: 1.15; }
+.risk-hm-legend {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 10px;
+  font-size: 11px;
+}
 .hm-BAJO { background: rgba(127, 194, 150, 0.28); color: #166534; border-color: rgba(22, 101, 52, 0.18); }
 .hm-MEDIO { background: rgba(250, 204, 21, 0.28); color: #854D0E; border-color: rgba(133, 77, 14, 0.22); }
 .hm-ALTO { background: rgba(249, 115, 22, 0.28); color: #9A3412; border-color: rgba(154, 52, 18, 0.25); }
@@ -782,6 +849,28 @@ a:hover { text-decoration: underline; }
 .risk-pi-preview {
   padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
   background: var(--surface-alt); margin: 10px 0 12px; font-size: 12.5px;
+}
+
+/* Container query: adapt 5x5 heatmap labels seamlessly to card width */
+@container risk-hm (max-width: 540px) {
+  .risk-hm-table { border-spacing: 3px; font-size: 11px; }
+  .risk-hm-col-lbl { width: 22%; }
+  .risk-hm-col-cell { width: 15.6%; }
+  .hm-hd-full { display: none; }
+  .hm-hd-short { display: block; font-size: 9.5px; }
+  .risk-hm-rowlbl { font-size: 10.5px; padding-right: 4px !important; }
+  .risk-hm-cell { padding: 5px 2px; }
+  .risk-hm-cnt { font-size: 13px; }
+}
+@container risk-hm (max-width: 380px) {
+  .risk-hm-col-lbl { width: 18%; }
+  .risk-hm-col-cell { width: 16.4%; }
+  .hm-row-txt { display: none; }
+  .risk-hm-rowlbl { text-align: center !important; }
+  .risk-hm-corner { text-align: center !important; padding-right: 2px !important; }
+  .risk-hm-cell { padding: 4px 1px; }
+  .risk-hm-score { font-size: 9px; }
+  .risk-hm-cnt { font-size: 12px; }
 }
 
 /* TOAST */
@@ -807,10 +896,39 @@ a:hover { text-decoration: underline; }
   background: var(--seyses-charcoal); color: #FFFFFF; border-color: var(--seyses-charcoal);
 }
 
+@media (max-width: 1280px) {
+  .sidebar { width: 236px; }
+  .content-area { padding: 18px 20px 32px; }
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1100px) {
+  .grid-2 { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 980px) {
   .login-screen { grid-template-columns: 1fr; }
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
-  .sidebar { position: fixed; left: -275px; z-index: 40; transition: 0.2s; }
+  .sidebar { position: fixed; left: -275px; width: 266px; z-index: 40; transition: 0.2s; }
   .sidebar.open { left: 0; }
   .mobile-menu-btn { display: inline-flex; }
+}
+
+@media (max-width: 640px) {
+  .content-area { padding: 14px 12px 28px; }
+  .topbar { padding: 8px 12px; gap: 8px; }
+  .topbar-filters { width: 100%; }
+  .topbar-filters select, .global-search { max-width: 100%; flex: 1 1 140px; }
+  .topbar-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; }
+  .user-pill { padding-left: 0; border-left: none; }
+  .kpi-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .card { padding: 12px; }
+  .card-title { font-size: 12.5px; }
+  .page-header h2 { font-size: 17px; }
+  .form-grid-2, .hero-highlights, .demo-grid { grid-template-columns: 1fr; }
+  .login-left, .login-right { padding: 24px 18px; }
+  .modal-backdrop { padding: 10px; }
+  .modal-box { width: 100%; max-height: 94vh; }
+  .modal-header, .modal-body, .drawer-header, .drawer-body { padding: 12px 14px; }
+  .risk-hm-table { min-width: 280px; }
 }

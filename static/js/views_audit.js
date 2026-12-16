@@ -282,30 +282,54 @@ const ViewsAudit = {
 
   renderRiskHeatmap5x5(matrix5x5) {
     if (!matrix5x5 || !matrix5x5.length) return "";
-    const impLabels = ["1 Insignificante", "2 Menor", "3 Moderado", "4 Significativo", "5 Grave"];
+    const impCols = [
+      { n: 1, full: "Insignificante", short: "Insignif." },
+      { n: 2, full: "Menor", short: "Menor" },
+      { n: 3, full: "Moderado", short: "Moderado" },
+      { n: 4, full: "Significativo", short: "Signific." },
+      { n: 5, full: "Grave", short: "Grave" },
+    ];
     return `
-      <table class="risk-hm-table">
-        <thead>
-          <tr>
-            <th>Prob. \\ Impacto</th>
-            ${impLabels.map(l => `<th>${esc(l)}</th>`).join("")}
-          </tr>
-        </thead>
-        <tbody>
-          ${matrix5x5.map(row => `
+      <div class="risk-hm-wrap">
+        <table class="risk-hm-table">
+          <colgroup>
+            <col class="risk-hm-col-lbl" />
+            <col class="risk-hm-col-cell" />
+            <col class="risk-hm-col-cell" />
+            <col class="risk-hm-col-cell" />
+            <col class="risk-hm-col-cell" />
+            <col class="risk-hm-col-cell" />
+          </colgroup>
+          <thead>
             <tr>
-              <td class="risk-hm-rowlbl">${row.probability} – ${esc(row.probability_label)}</td>
-              ${row.cells.map(cell => `
-                <td class="risk-hm-cell hm-${cell.criticality}"
-                    title="P=${cell.probability} × I=${cell.impact} = ${cell.score} (${cell.risk_label}) · ${cell.open_count} hallazgo(s) abierto(s) · Pendiente: ${fmtPEN(cell.contingency_pending)}"
-                    onclick="App.navigate('findings', {criticality:'${cell.criticality}'})">
-                  <div class="risk-hm-score">${cell.score}</div>
-                  <div class="risk-hm-cnt">${cell.open_count > 0 ? cell.open_count : "·"}</div>
-                </td>`).join("")}
-            </tr>`).join("")}
-        </tbody>
-      </table>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:8px;font-size:11px;">
+              <th class="risk-hm-corner">Prob. \\ Imp.</th>
+              ${impCols.map(c => `
+                <th title="Impacto ${c.n}: ${c.full}">
+                  <span class="hm-hd-num">${c.n}</span>
+                  <span class="hm-hd-full">${c.full}</span>
+                  <span class="hm-hd-short">${c.short}</span>
+                </th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${matrix5x5.map(row => `
+              <tr>
+                <td class="risk-hm-rowlbl" title="Probabilidad ${row.probability}: ${esc(row.probability_label)}">
+                  <span class="hm-row-num">${row.probability}</span>
+                  <span class="hm-row-txt">${esc(row.probability_label)}</span>
+                </td>
+                ${row.cells.map(cell => `
+                  <td class="risk-hm-cell hm-${cell.criticality}"
+                      title="P=${cell.probability} × I=${cell.impact} = ${cell.score} (${cell.risk_label}) · ${cell.open_count} hallazgo(s) abierto(s) · Pendiente: ${fmtPEN(cell.contingency_pending)}"
+                      onclick="App.navigate('findings', {criticality:'${cell.criticality}'})">
+                    <div class="risk-hm-score">${cell.score}</div>
+                    <div class="risk-hm-cnt">${cell.open_count > 0 ? cell.open_count : "·"}</div>
+                  </td>`).join("")}
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="risk-hm-legend">
         <span class="badge hm-BAJO">Bajo (1–4)</span>
         <span class="badge hm-MEDIO">Moderado (5–9)</span>
         <span class="badge hm-ALTO">Alto (10–15)</span>

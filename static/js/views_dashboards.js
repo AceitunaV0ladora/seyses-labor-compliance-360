@@ -58,15 +58,17 @@ const ViewsDashboards = {
       <div class="grid-3">
         <div class="card">
           <div class="card-header"><h3 class="card-title">Indicadores Económicos Deduplicados</h3><span class="badge badge-navy">${e.unique_obligations_count} oblig. únicas</span></div>
-          <table>
-            <tr><td>Contingencia Potencial</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_potential)}</strong></td></tr>
-            <tr><td>Contingencia Confirmada</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_confirmed)}</strong></td></tr>
-            <tr><td>Importe Regularizado Acreditado</td><td class="text-right mono" style="color:var(--green);"><strong>${fmtPEN(e.contingency_regularized)}</strong></td></tr>
-            <tr><td><strong>Contingencia Pendiente</strong></td><td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(e.contingency_pending)}</strong></td></tr>
-            <tr><td class="muted">Diferencias Remunerativas</td><td class="text-right mono">${fmtPEN(e.diff_remunerativas)}</td></tr>
-            <tr><td class="muted">Diferencias Previsionales</td><td class="text-right mono">${fmtPEN(e.diff_previsionales)}</td></tr>
-            <tr><td class="muted">Diferencias Beneficios Sociales</td><td class="text-right mono">${fmtPEN(e.diff_beneficios_sociales)}</td></tr>
-          </table>
+          <div class="table-wrap" style="border:none;">
+            <table>
+              <tr><td>Contingencia Potencial</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_potential)}</strong></td></tr>
+              <tr><td>Contingencia Confirmada</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_confirmed)}</strong></td></tr>
+              <tr><td>Importe Regularizado Acreditado</td><td class="text-right mono" style="color:var(--green);"><strong>${fmtPEN(e.contingency_regularized)}</strong></td></tr>
+              <tr><td><strong>Contingencia Pendiente</strong></td><td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(e.contingency_pending)}</strong></td></tr>
+              <tr><td class="muted">Diferencias Remunerativas</td><td class="text-right mono">${fmtPEN(e.diff_remunerativas)}</td></tr>
+              <tr><td class="muted">Diferencias Previsionales</td><td class="text-right mono">${fmtPEN(e.diff_previsionales)}</td></tr>
+              <tr><td class="muted">Diferencias Beneficios Sociales</td><td class="text-right mono">${fmtPEN(e.diff_beneficios_sociales)}</td></tr>
+            </table>
+          </div>
         </div>
 
         <div class="card">
