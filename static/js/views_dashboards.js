@@ -58,8 +58,8 @@ const ViewsDashboards = {
           <div class="kpi-sub">Planilla bruta: <strong>${fmtPEN(e.gross_payroll_total)}</strong> · <em>Exposición ≠ Cumplimiento</em></div>
         </div>
         <div class="kpi-card amber" onclick="App.navigate('findings', {only_open:'1'})"
-             data-tip-title="Riesgos Críticos y Altos (P × I)"
-             data-tip-body="Crítico (16–25): escalamiento inmediato a Statkraft. Alto (10–15): plan correctivo y seguimiento prioritario."
+             data-tip-title="Riesgos Críticos y Altos"
+             data-tip-body="Crítico: escalamiento inmediato a Statkraft. Alto: plan correctivo y seguimiento prioritario."
              data-tip-color="#D97706"
              data-tip-hint="Clic para ver hallazgos abiertos">
           <div class="kpi-label">Riesgos Críticos / Altos</div>

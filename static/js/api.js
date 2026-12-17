@@ -95,10 +95,10 @@ function esc(str) {
 }
 
 const CRITICALITY_HELP = {
-  CRITICO: "Puntaje P × I: 16–25. Vulneración grave o afectación económica elevada/sistémica. Acción: Escalar inmediatamente a Statkraft y realizar seguimiento prioritario hasta acreditar la subsanación.",
-  ALTO: "Puntaje P × I: 10–15. Incumplimiento recurrente o con afectación colectiva/significativa. Acción: Notificar el incumplimiento, solicitar plan correctivo y realizar seguimiento prioritario.",
-  MEDIO: "Puntaje P × I: 5–9. Incidencia ocasional con afectación económica individual o deficiencia puntual. Acción: Solicitar evidencia de subsanación y verificar su cumplimiento.",
-  BAJO: "Puntaje P × I: 1–4. Incidencia formal o diferencia menor aislada. Acción: Solicitar corrección ordinaria.",
+  CRITICO: "Vulneración grave o afectación económica elevada/sistémica. Acción: Escalar inmediatamente a Statkraft y realizar seguimiento prioritario hasta acreditar la subsanación.",
+  ALTO: "Incumplimiento recurrente o con afectación colectiva/significativa. Acción: Notificar el incumplimiento, solicitar plan correctivo y realizar seguimiento prioritario.",
+  MEDIO: "Incidencia ocasional con afectación económica individual o deficiencia puntual. Acción: Solicitar evidencia de subsanación y verificar su cumplimiento.",
+  BAJO: "Incidencia formal o diferencia menor aislada. Acción: Solicitar corrección ordinaria.",
 };
 
 const CRITICALITY_COLOR = {

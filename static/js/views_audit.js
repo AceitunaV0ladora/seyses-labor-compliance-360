@@ -198,7 +198,7 @@ const ViewsAudit = {
           <p>Haz clic en cualquier fila para ver el detalle completo · Confirmada: <strong>${fmtPEN(res.contingencies.contingency_confirmed)}</strong> · Regularizado: <strong style="color:var(--green);">${fmtPEN(res.contingencies.contingency_regularized)}</strong> · Pendiente: <strong style="color:var(--red);">${fmtPEN(res.contingencies.contingency_pending)}</strong></p>
         </div>
         <div class="actions-row">
-          <button class="btn btn-outline" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología Riesgo (P × I)</button>
+          <button class="btn btn-outline" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología de Riesgo</button>
           ${isSeyses || App.user.role === "CLIENT_VIEWER" ? `<button class="btn btn-outline" onclick="App.navigate('email_alerts')">✉ Alertas y Correos</button>` : ""}
           ${isSeyses ? `<button class="btn btn-primary" onclick="ViewsAudit.openNewFindingModal()">+ Registrar Hallazgo</button>` : ""}
         </div>
@@ -221,7 +221,7 @@ const ViewsAudit = {
             <thead>
               <tr>
                 <th>Código</th><th>Contratista / Periodo</th><th>Req.</th><th>Trabajador</th>
-                <th>Concepto y Descripción</th><th>Riesgo (P × I)</th>
+                <th>Concepto y Descripción</th><th>Criticidad</th>
                 <th class="text-right">Confirmada</th><th class="text-right">Regularizado</th>
                 <th class="text-right">Pendiente</th><th>Límite</th><th>Estado</th><th>Acciones</th>
               </tr>
@@ -233,7 +233,7 @@ const ViewsAudit = {
                 const scVal = fi.risk_score || (pVal * iVal);
                 const regNum = Number(fi.regularized_amount || 0);
                 const pendNum = Number(fi.contingency_pending || 0);
-                const rowTipBody = `${fi.labor_concept} (${fi.contractor_name} · ${fi.period_code}) — P=${pVal} × I=${iVal} = ${scVal}. ${CRITICALITY_HELP[fi.criticality] || ""}`;
+                const rowTipBody = `${fi.labor_concept} (${fi.contractor_name} · ${fi.period_code}). ${CRITICALITY_HELP[fi.criticality] || ""}`;
                 return `
                 <tr style="cursor:pointer;" data-tip-title="${esc(fi.code)} — ${esc(fi.worker_name || "General")}" data-tip-body="${esc(rowTipBody)}" data-tip-color="${CRITICALITY_COLOR[fi.criticality] || "#117894"}" data-tip-hint="Clic para abrir el detalle completo del hallazgo" onclick="ViewsAudit.openFindingDetailDrawer('${fi.id}')">
                   <td class="mono">
@@ -250,7 +250,6 @@ const ViewsAudit = {
                   </td>
                   <td>
                     ${badgeCriticality(fi.criticality)}
-                    <div class="mono muted" style="font-size:11px;margin-top:3px;">P=${pVal} × I=${iVal} = <strong>${scVal}</strong></div>
                   </td>
                   <td class="text-right mono">${fmtPEN(fi.contingency_confirmed)}</td>
                   <td class="text-right mono" style="color:${regNum > 0 ? "var(--green)" : "inherit"};">${regNum > 0 ? `<strong>${fmtPEN(regNum)}</strong>` : fmtPEN(0)}</td>
@@ -298,7 +297,6 @@ const ViewsAudit = {
         <div class="card" style="padding:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
             <div>${badgeCriticality(fi.criticality)} ${badgeStatus(fi.status)}</div>
-            <span class="mono muted">P=${pVal} × I=${iVal} = <strong>${scVal}</strong></span>
           </div>
           <h4 style="margin:4px 0 6px;">${esc(fi.labor_concept)} (${esc(fi.requirement_code)})</h4>
           <p style="margin:0 0 10px;font-size:13px;">${esc(fi.description)}</p>
@@ -530,7 +528,7 @@ const ViewsAudit = {
       [4, "4 – Significativo: Afectación económica significativa o colectiva"],
       [5, "5 – Grave: Vulneración grave o falta de cobertura obligatoria (ej. SCTR)"],
     ];
-    App.openModal(`Evaluar Riesgo (P × I) – ${code}`, `
+    App.openModal(`Evaluar Riesgo – ${code}`, `
       <form id="eval-risk-form">
         <div class="form-group">
           <label>Probabilidad (P) – Posibilidad de recurrencia o extensión</label>
@@ -542,7 +540,7 @@ const ViewsAudit = {
         </div>
         <div id="eval-pi-preview" class="risk-pi-preview"></div>
         <div class="form-group"><label>Sustento técnico de evaluación</label><input name="reason" placeholder="Ej. Incidencia ocasional con afectación individual" /></div>
-        <button type="submit" class="btn btn-teal btn-block">Guardar Evaluación P × I</button>
+        <button type="submit" class="btn btn-teal btn-block">Guardar Evaluación</button>
       </form>
     `);
     const updatePrev = () => {
@@ -550,7 +548,7 @@ const ViewsAudit = {
       const i = document.getElementById("eval-i").value;
       const r = ViewsAudit.calcRiskClient(p, i);
       document.getElementById("eval-pi-preview").innerHTML = `
-        <strong>Resultado: P=${p} × I=${i} = ${r.score}</strong> → ${badgeCriticality(r.code)}<br>
+        <strong>Nivel calculado:</strong> ${badgeCriticality(r.code)}<br>
         <span class="muted">Acción de supervisión:</span> ${esc(r.action)}
       `;
     };
@@ -564,7 +562,7 @@ const ViewsAudit = {
       fd.impact = Number(fd.impact);
       try {
         await API.put(`/api/findings/${fid}`, fd);
-        showToast("Evaluación de riesgo P × I actualizada.");
+        showToast("Evaluación de riesgo actualizada.");
         App.closeModal();
         App.refresh();
       } catch (e) { showToast(e.message, true); }
@@ -574,7 +572,7 @@ const ViewsAudit = {
   async openNewFindingModal() {
     const perRes = await API.get("/api/periods", App.getFilters());
     const catRes = await API.get("/api/requirements/catalog");
-    App.openModal("Registrar Observación / Hallazgo Laboral (P × I)", `
+    App.openModal("Registrar Observación / Hallazgo Laboral", `
       <form id="new-finding-form">
         <div class="form-grid-2">
           <div class="form-group">
@@ -645,7 +643,7 @@ const ViewsAudit = {
       const i = document.getElementById("nf-i").value;
       const r = ViewsAudit.calcRiskClient(p, i);
       document.getElementById("nf-pi-preview").innerHTML = `
-        <strong>Nivel calculado: P=${p} × I=${i} = ${r.score}</strong> → ${badgeCriticality(r.code)}<br>
+        <strong>Nivel calculado:</strong> ${badgeCriticality(r.code)}<br>
         <span class="muted">Acción:</span> ${esc(r.action)}
       `;
     };
@@ -660,7 +658,7 @@ const ViewsAudit = {
       fd.status = "NOTIFICADO";
       try {
         await API.post("/api/findings", fd);
-        showToast("Hallazgo registrado con evaluación P × I y notificado al contratista.");
+        showToast("Hallazgo registrado y notificado al contratista.");
         App.closeModal();
         App.refresh();
       } catch (e) { showToast(e.message, true); }

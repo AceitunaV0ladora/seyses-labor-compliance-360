@@ -1140,7 +1140,7 @@ const ViewsAdmin = {
       <div class="page-header">
         <div>
           <h2>Centro de Alertas Automáticas por Correo (Según Criticidad)</h2>
-          <p>Enrutamiento automático por nivel de riesgo P × I: solicitud de subsanación a contratista (CC Statkraft) o alerta directa a Statkraft</p>
+          <p>Enrutamiento automático por nivel de riesgo: solicitud de subsanación a contratista (CC Statkraft) o alerta directa a Statkraft</p>
         </div>
         <div class="actions-row">
           ${isSeyses ? `<button class="btn btn-teal" id="btn-send-test-email">✉ Enviar Correo de Prueba a Statkraft</button>` : ""}
@@ -1152,16 +1152,16 @@ const ViewsAdmin = {
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Reglas de Notificación por Nivel de Riesgo</h3><span class="badge badge-navy">Metodología P × I</span></div>
+          <div class="card-header"><h3 class="card-title">Reglas de Notificación por Nivel de Riesgo</h3><span class="badge badge-navy">Criticidad Laboral</span></div>
           <div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px;">
             <div style="padding:11px 13px;border-radius:4px;border-left:4px solid var(--seyses-green);background:var(--surface-alt);">
-              <div>${badgeCriticality("BAJO")} ${badgeCriticality("MEDIO")} <span class="mono muted">(Puntaje 1–9)</span></div>
+              <div>${badgeCriticality("BAJO")} ${badgeCriticality("MEDIO")}</div>
               <div style="margin-top:6px;"><strong>Para:</strong> Correo de la empresa contratista o subcontratista afectada</div>
               <div><strong>Copia (CC):</strong> <span class="mono">${esc(st.statkraft_email || "mcencara@seyses.com")}</span> (Statkraft)</div>
               <div class="muted" style="font-size:11.5px;margin-top:3px;">Solicita formalmente la subsanación correspondiente con fecha límite y detalle técnico.</div>
             </div>
             <div style="padding:11px 13px;border-radius:4px;border-left:4px solid var(--red);background:var(--surface-alt);">
-              <div>${badgeCriticality("ALTO")} ${badgeCriticality("CRITICO")} <span class="mono muted">(Puntaje 10–25)</span></div>
+              <div>${badgeCriticality("ALTO")} ${badgeCriticality("CRITICO")}</div>
               <div style="margin-top:6px;"><strong>Alerta Directa (Para):</strong> <span class="mono"><strong>${esc(st.statkraft_email || "mcencara@seyses.com")}</strong></span> (Statkraft)</div>
               ${st.seyses_cc_email ? `<div><strong>Copia (CC):</strong> <span class="mono">${esc(st.seyses_cc_email)}</span></div>` : ""}
               <div class="muted" style="font-size:11.5px;margin-top:3px;">Permite a Statkraft tomar medidas preventivas y correctivas oportunas frente a contingencias o sanciones laborales.</div>
