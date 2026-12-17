@@ -26,6 +26,66 @@ const Charts = {
     }).join("") + `</div>`;
   },
 
+  requirementFindingsBreakdown(items) {
+    if (!items || !items.length) {
+      return `<div class="muted" style="padding:18px;text-align:center;">Sin hallazgos registrados para el filtro actual.</div>`;
+    }
+    const totIdent = items.reduce((s, i) => s + (Number(i.identified ?? i.count) || 0), 0);
+    const totPend = items.reduce((s, i) => s + (Number(i.pending) || 0), 0);
+    const totRem = items.reduce((s, i) => s + (Number(i.remediated) || 0), 0);
+    const maxTotal = Math.max(...items.map(i => Number(i.identified ?? i.count) || 0), 1);
+
+    const summaryBar = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:7px 10px;margin-bottom:12px;background:var(--surface-alt);border:1px solid var(--border);border-radius:4px;font-size:11.5px;">
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <span>Identificados: <strong class="mono">${totIdent}</strong></span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:9px;height:9px;border-radius:2px;background:#C53030;display:inline-block;"></span>Pendientes: <strong class="mono" style="color:var(--red);">${totPend}</strong></span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:9px;height:9px;border-radius:2px;background:#2B7A4B;display:inline-block;"></span>Subsanados: <strong class="mono" style="color:var(--green);">${totRem}</strong></span>
+        </div>
+        <span class="muted" style="font-size:11px;">Clic para ver detalle</span>
+      </div>`;
+
+    const rows = items.map(item => {
+      const ident = Number(item.identified ?? item.count) || 0;
+      const pend = Number(item.pending) || 0;
+      const rem = Number(item.remediated) || 0;
+      const part = Number(item.partial) || 0;
+      const pendAmt = Number(item.pending_amount) || 0;
+      const barWidthPct = Math.max(6, (ident / maxTotal) * 100);
+      const pendShare = ident > 0 ? (pend / ident) * 100 : 0;
+      const remShare = ident > 0 ? (rem / ident) * 100 : 0;
+      const shortName = item.name && item.name !== item.code ? item.name : "";
+      const tipBody = `Identificados: ${ident} · Pendientes: ${pend}${part > 0 ? ` (${part} parcial)` : ""} · Subsanados: ${rem}${pendAmt > 0 ? ` · Saldo pendiente: ${fmtPEN(pendAmt)}` : ""}`;
+      return `
+        <div data-chart-click="${esc(item.code)}" style="cursor:pointer;padding:6px 8px;border:1px solid var(--border);border-radius:4px;transition:background 0.12s;"
+             onmouseover="this.style.background='var(--surface-alt)'" onmouseout="this.style.background='transparent'"
+             data-tip-title="${esc(item.code)}${shortName ? ` — ${esc(shortName)}` : ""}"
+             data-tip-body="${esc(tipBody)}"
+             data-tip-color="${pend > 0 ? "#C53030" : "#2B7A4B"}"
+             data-tip-hint="Clic para filtrar hallazgos de ${esc(item.code)}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;flex-wrap:wrap;">
+            <div style="min-width:0;flex:1;">
+              <strong class="mono" style="font-size:12px;">${esc(item.code)}</strong>
+              ${shortName ? `<span class="muted" style="font-size:11.5px;margin-left:5px;">${esc(shortName)}</span>` : ""}
+            </div>
+            <div style="display:flex;align-items:center;gap:5px;flex-shrink:0;font-size:11px;">
+              <span class="badge badge-gray">${ident} ident.</span>
+              <span class="badge ${pend > 0 ? "badge-red" : "badge-gray"}">${pend} pend.</span>
+              <span class="badge ${rem > 0 ? "badge-green" : "badge-gray"}">${rem} subs.</span>
+            </div>
+          </div>
+          <div class="progress-track" style="height:10px;background:var(--border);">
+            <div style="width:${barWidthPct.toFixed(1)}%;height:100%;display:flex;overflow:hidden;border-radius:1px;">
+              ${pend > 0 ? `<div style="width:${pendShare.toFixed(1)}%;background:#C53030;height:100%;"></div>` : ""}
+              ${rem > 0 ? `<div style="width:${remShare.toFixed(1)}%;background:#2B7A4B;height:100%;"></div>` : ""}
+            </div>
+          </div>
+        </div>`;
+    }).join("");
+
+    return summaryBar + `<div style="display:flex;flex-direction:column;gap:8px;">${rows}</div>`;
+  },
+
   donut(items, { labelKey, valueKey, colors, labelMap = null, tooltipMap = null, onClickAttr = "" }) {
     const total = (items || []).reduce((s, i) => s + (Number(i[valueKey]) || 0), 0);
     if (!total) return `<div class="muted" style="padding:18px;text-align:center;">Sin hallazgos abiertos.</div>`;

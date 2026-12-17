@@ -182,7 +182,7 @@ const ViewsAdmin = {
         <div class="kpi-card amber">
           <div class="kpi-label">Saldo Pendiente</div>
           <div class="kpi-value">${fmtPEN(sum.total_difference)}</div>
-          <div class="kpi-sub">Contingencia pendiente deduplicada</div>
+          <div class="kpi-sub">Contingencia pendiente laboral</div>
         </div>
       </div>
 

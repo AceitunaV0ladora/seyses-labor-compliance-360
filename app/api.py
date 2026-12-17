@@ -45,6 +45,8 @@ from app.engines.excel_loader import (
     sync_audit_workbook_into_db,
 )
 from app.engines.kpi_engine import (
+    _compute_economic_risk_ratio,
+    _compute_gross_payroll,
     compute_dashboard_kpis,
     compute_deduplicated_contingencies,
     compute_economic_concepts_compliance,
@@ -1647,14 +1649,37 @@ async def handle_contingencies(request: web.Request) -> web.Response:
         tuple(params),
     )
     summary = compute_deduplicated_contingencies(rows)
-    # Breakdown by contractor
+    # Scope periods for gross payroll calculation
+    sp_clauses, sp_params = ["1=1"], []
+    for col, key in [("sp.client_id", "client_id"), ("sp.project_id", "project_id"), ("sp.contractor_id", "contractor_id"), ("sp.period_code", "period_code")]:
+        if f[key]:
+            sp_clauses.append(f"{col} = ?")
+            sp_params.append(f[key])
+    scoped_periods = db.fetch_all(
+        f"""SELECT sp.id, sp.contractor_id, c.business_name AS contractor_name
+            FROM supervision_periods sp
+            JOIN contractors c ON c.id = sp.contractor_id
+            WHERE {' AND '.join(sp_clauses)}""",
+        tuple(sp_params),
+    )
+    all_pids = [p["id"] for p in scoped_periods]
+    gross_all = _compute_gross_payroll(db, all_pids)
+    summary.update(_compute_economic_risk_ratio(dec(summary["contingency_pending"]), gross_all))
+
+    # Breakdown by contractor (including gross payroll & % economic risk)
     by_contractor: dict[str, list[dict]] = {}
+    pids_by_contractor: dict[str, list[str]] = {}
+    for p in scoped_periods:
+        pids_by_contractor.setdefault(p["contractor_name"], []).append(p["id"])
+        by_contractor.setdefault(p["contractor_name"], [])
     for r in rows:
         by_contractor.setdefault(r["contractor_name"], []).append(r)
-    contractor_breakdown = [
-        {"contractor_name": k, **compute_deduplicated_contingencies(v)}
-        for k, v in by_contractor.items()
-    ]
+    contractor_breakdown = []
+    for k, v in sorted(by_contractor.items()):
+        c_sum = compute_deduplicated_contingencies(v)
+        c_gross = _compute_gross_payroll(db, pids_by_contractor.get(k, []))
+        c_sum.update(_compute_economic_risk_ratio(dec(c_sum["contingency_pending"]), c_gross))
+        contractor_breakdown.append({"contractor_name": k, **c_sum})
     return _json({"summary": summary, "by_contractor": contractor_breakdown, "items": rows})
 
 

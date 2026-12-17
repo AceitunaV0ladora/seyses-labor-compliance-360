@@ -48,7 +48,20 @@ const ViewsDashboards = {
           <div class="kpi-value">${fmtPEN(e.contingency_pending)}</div>
           <div class="kpi-sub">Confirmada: ${fmtPEN(e.contingency_confirmed)} · Reg.: ${fmtPEN(e.contingency_regularized)}</div>
         </div>
-        <div class="kpi-card amber" onclick="App.navigate('findings', {only_open:'1'})" title="Crítico (16–25): escalamiento inmediato a Statkraft. Alto (10–15): plan correctivo y seguimiento prioritario. Clic para ver hallazgos abiertos.">
+        <div class="kpi-card ${e.economic_risk_level === "CRITICO" ? "red" : e.economic_risk_level === "ALTO" ? "amber" : e.economic_risk_level === "MODERADO" ? "blue" : "green"}" onclick="App.navigate('contingencies')"
+             data-tip-title="Riesgo Económico sobre Planilla Bruta"
+             data-tip-body="Mide la exposición financiera: Saldo Pendiente (${fmtPEN(e.contingency_pending)}) ÷ Planilla Bruta Evaluada (${fmtPEN(e.gross_payroll_total)}) × 100. Es independiente del % de Cumplimiento Laboral (${esc(g.cumplimiento_laboral.display)}) y Documental (${esc(g.cumplimiento_documental.display)})."
+             data-tip-color="${e.economic_risk_level === "CRITICO" ? "#C53030" : e.economic_risk_level === "ALTO" ? "#D97706" : "#117894"}"
+             data-tip-hint="Clic para ver el detalle de exposición por contratista">
+          <div class="kpi-label">Riesgo Económico (% Planilla)</div>
+          <div class="kpi-value">${esc(e.economic_risk_display || "Sin planilla")}</div>
+          <div class="kpi-sub">Planilla bruta: <strong>${fmtPEN(e.gross_payroll_total)}</strong> · <em>Exposición ≠ Cumplimiento</em></div>
+        </div>
+        <div class="kpi-card amber" onclick="App.navigate('findings', {only_open:'1'})"
+             data-tip-title="Riesgos Críticos y Altos (P × I)"
+             data-tip-body="Crítico (16–25): escalamiento inmediato a Statkraft. Alto (10–15): plan correctivo y seguimiento prioritario."
+             data-tip-color="#D97706"
+             data-tip-hint="Clic para ver hallazgos abiertos">
           <div class="kpi-label">Riesgos Críticos / Altos</div>
           <div class="kpi-value">${r.critico} Crít. / ${r.alto} Alt.</div>
           <div class="kpi-sub">Abiertos: ${r.open_findings} · Reincidencias: ${r.recidivists} · Subsanación: ${esc(g.tasa_subsanacion.display)}</div>
@@ -57,12 +70,20 @@ const ViewsDashboards = {
 
       <div class="grid-3">
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Indicadores Económicos Deduplicados</h3><span class="badge badge-navy">${e.unique_obligations_count} oblig. únicas</span></div>
+          <div class="card-header"><h3 class="card-title">Indicador Económico Laboral</h3><span class="badge badge-navy">${e.unique_obligations_count} oblig. únicas</span></div>
           <div class="table-wrap" style="border:none;">
             <table>
+              <tr style="background:var(--surface-alt);"><td><strong>Planilla Bruta Total Evaluada</strong></td><td class="text-right mono"><strong>${fmtPEN(e.gross_payroll_total)}</strong></td></tr>
               <tr><td>Contingencia Confirmada</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_confirmed)}</strong></td></tr>
               <tr><td>Importe Regularizado Acreditado</td><td class="text-right mono" style="color:var(--green);"><strong>${fmtPEN(e.contingency_regularized)}</strong></td></tr>
               <tr><td><strong>Contingencia Pendiente (Diferencia)</strong></td><td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(e.contingency_pending)}</strong></td></tr>
+              <tr style="background:var(--surface-alt);"
+                  data-tip-title="Porcentaje de Riesgo Económico"
+                  data-tip-body="Porcentaje que representa el saldo pendiente (${fmtPEN(e.contingency_pending)}) respecto a la planilla bruta total (${fmtPEN(e.gross_payroll_total)}). Indicador financiero distinto al % de cumplimiento laboral y documental."
+                  data-tip-color="#C53030">
+                <td><strong>Riesgo Económico (% s/ Planilla Bruta)</strong></td>
+                <td class="text-right mono"><span class="badge ${e.economic_risk_level === "CRITICO" ? "badge-red" : e.economic_risk_level === "ALTO" ? "badge-amber" : e.economic_risk_level === "MODERADO" ? "badge-blue" : "badge-green"}">${esc(e.economic_risk_display || "Sin planilla")}</span></td>
+              </tr>
               <tr><td class="muted">Diferencias Remunerativas y Conciliación</td><td class="text-right mono">${fmtPEN(e.diff_remunerativas)}</td></tr>
               <tr><td class="muted">Diferencias Previsionales</td><td class="text-right mono">${fmtPEN(e.diff_previsionales)}</td></tr>
               <tr><td class="muted">Diferencias Beneficios Sociales</td><td class="text-right mono">${fmtPEN(e.diff_beneficios_sociales)}</td></tr>
@@ -99,31 +120,39 @@ const ViewsDashboards = {
 
       <div class="grid-2">
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Ranking de Cumplimiento por Contratista</h3><span class="muted">Clic para filtrar</span></div>
+          <div class="card-header"><h3 class="card-title">Ranking de Cumplimiento y Riesgo Económico por Contratista</h3><span class="muted">Clic para filtrar</span></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Empresa Contratista / Subcontratista</th><th>Cump. Doc.</th><th>Cump. Lab.</th><th>Crít.</th><th>Cont. Pendiente</th><th>Acreditación</th></tr></thead>
+              <thead><tr><th>Empresa Contratista / Subcontratista</th><th>Cump. Doc.</th><th>Cump. Lab.</th><th class="text-right">Planilla Bruta</th><th class="text-right">Pendiente</th><th class="text-right">% Riesgo Econ.</th><th>Crít.</th><th>Acreditación</th></tr></thead>
               <tbody>
-                ${ch.contractor_ranking.map(c => `
+                ${ch.contractor_ranking.map(c => {
+                  const rCls = c.economic_risk_level === "CRITICO" ? "badge-red" : c.economic_risk_level === "ALTO" ? "badge-amber" : c.economic_risk_level === "MODERADO" ? "badge-blue" : "badge-green";
+                  return `
                   <tr style="cursor:pointer;" onclick="App.setContractorFilter('${c.contractor_id}')">
                     <td><strong>${esc(c.contractor_name)}</strong><br><span class="muted" style="font-size:11px;">${esc(c.company_type)}</span></td>
                     <td class="mono">${c.cumplimiento_documental.toFixed(1)}%</td>
                     <td class="mono"><strong>${c.cumplimiento_laboral.toFixed(1)}%</strong></td>
+                    <td class="text-right mono">${fmtPEN(c.gross_payroll_total)}</td>
+                    <td class="text-right mono" style="color:${c.contingency_pending > 0 ? "var(--red)" : "var(--green)"};"><strong>${fmtPEN(c.contingency_pending)}</strong></td>
+                    <td class="text-right mono">
+                      <span class="badge ${rCls}"
+                            data-tip-title="Riesgo Económico — ${esc(c.contractor_name)}"
+                            data-tip-body="Exposición sobre planilla: ${fmtPEN(c.contingency_pending)} pendiente ÷ ${fmtPEN(c.gross_payroll_total)} planilla bruta = ${esc(c.economic_risk_display || "Sin planilla")}. Indicador distinto al cumplimiento laboral (${c.cumplimiento_laboral.toFixed(1)}%)."
+                            data-tip-color="${c.economic_risk_level === "CRITICO" ? "#C53030" : c.economic_risk_level === "ALTO" ? "#D97706" : "#117894"}">${esc(c.economic_risk_display || "—")}</span>
+                    </td>
                     <td>${c.critical_findings > 0 ? `<span class="badge badge-red">${c.critical_findings}</span>` : `<span class="badge badge-green">0</span>`}</td>
-                    <td class="mono">${fmtPEN(c.contingency_pending)}</td>
                     <td>${badgeStatus(c.accreditation_status)}</td>
-                  </tr>`).join("")}
+                  </tr>`;
+                }).join("")}
               </tbody>
             </table>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Distribución de Hallazgos por Requisito (REQ-01..17)</h3></div>
+          <div class="card-header"><h3 class="card-title">Hallazgos por Requisito (Identificados · Pendientes · Subsanados)</h3></div>
           <div id="chart-req-bars">
-            ${Charts.horizontalBars(ch.findings_by_requirement, {
-              labelKey: "code", valueKey: "count", color: "#117894", suffix: " hallazgo(s)", onClickAttr: "code",
-            })}
+            ${Charts.requirementFindingsBreakdown(ch.findings_by_requirement)}
           </div>
         </div>
       </div>

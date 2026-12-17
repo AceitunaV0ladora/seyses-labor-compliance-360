@@ -677,37 +677,51 @@ const ViewsAudit = {
           <p>Deduplicación automática por <code>obligation_uid</code> para evitar doble conteo entre Boleta, PLAME y PDT 601. Separado de multas administrativas SUNAFIL.</p>
         </div>
       </div>
-      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
+      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(195px,1fr));">
+        <div class="kpi-card"><div class="kpi-label">Planilla Bruta Evaluada</div><div class="kpi-value">${fmtPEN(s.gross_payroll_total)}</div><div class="kpi-sub">Base remunerativa total del periodo</div></div>
         <div class="kpi-card amber"><div class="kpi-label">Contingencia Confirmada</div><div class="kpi-value">${fmtPEN(s.contingency_confirmed)}</div><div class="kpi-sub">${s.unique_obligations_count} obligaciones económicas únicas</div></div>
         <div class="kpi-card green"><div class="kpi-label">Importe Regularizado</div><div class="kpi-value">${fmtPEN(s.contingency_regularized)}</div><div class="kpi-sub">Acreditado y validado por SEYSES</div></div>
-        <div class="kpi-card red"><div class="kpi-label">Contingencia Pendiente (Diferencia)</div><div class="kpi-value">${fmtPEN(s.contingency_pending)}</div><div class="kpi-sub">Confirmada − Regularizada</div></div>
+        <div class="kpi-card red"><div class="kpi-label">Contingencia Pendiente</div><div class="kpi-value">${fmtPEN(s.contingency_pending)}</div><div class="kpi-sub">Confirmada − Regularizada</div></div>
+        <div class="kpi-card ${s.economic_risk_level === "CRITICO" ? "red" : s.economic_risk_level === "ALTO" ? "amber" : "blue"}"
+             data-tip-title="Riesgo Económico (% s/ Planilla Bruta)"
+             data-tip-body="Saldo pendiente (${fmtPEN(s.contingency_pending)}) ÷ Planilla bruta (${fmtPEN(s.gross_payroll_total)}) × 100. Mide exposición financiera, separado del % de cumplimiento laboral y documental."
+             data-tip-color="#C53030">
+          <div class="kpi-label">Riesgo Económico (% Planilla)</div>
+          <div class="kpi-value">${esc(s.economic_risk_display || "Sin planilla")}</div>
+          <div class="kpi-sub">Exposición sobre planilla bruta (≠ Cumplimiento)</div>
+        </div>
       </div>
       <div class="card">
-        <div class="card-header"><h3 class="card-title">Resumen Deduplicado por Empresa Contratista</h3></div>
+        <div class="card-header"><h3 class="card-title">Resumen Económico Laboral por Empresa Contratista</h3></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Contratista</th><th>Oblig. Únicas</th><th class="text-right">Confirmada</th><th class="text-right">Regularizada</th><th class="text-right">Pendiente</th></tr></thead>
+            <thead><tr><th>Contratista</th><th>Oblig. Únicas</th><th class="text-right">Planilla Bruta</th><th class="text-right">Confirmada</th><th class="text-right">Regularizada</th><th class="text-right">Pendiente</th><th class="text-right">% Riesgo Econ.</th></tr></thead>
             <tbody>
-              ${d.by_contractor.map(c => `
+              ${d.by_contractor.map(c => {
+                const rCls = c.economic_risk_level === "CRITICO" ? "badge-red" : c.economic_risk_level === "ALTO" ? "badge-amber" : c.economic_risk_level === "MODERADO" ? "badge-blue" : "badge-green";
+                return `
                 <tr>
                   <td><strong>${esc(c.contractor_name)}</strong></td>
                   <td>${c.unique_obligations_count}</td>
+                  <td class="text-right mono">${fmtPEN(c.gross_payroll_total)}</td>
                   <td class="text-right mono">${fmtPEN(c.contingency_confirmed)}</td>
                   <td class="text-right mono" style="color:var(--green);">${fmtPEN(c.contingency_regularized)}</td>
                   <td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(c.contingency_pending)}</strong></td>
-                </tr>`).join("")}
+                  <td class="text-right mono"><span class="badge ${rCls}">${esc(c.economic_risk_display || "—")}</span></td>
+                </tr>`;
+              }).join("")}
             </tbody>
           </table>
         </div>
       </div>
       <div class="card">
-        <div class="card-header"><h3 class="card-title">Detalle por Obligación Única (<code>obligation_uid</code>)</h3></div>
+        <div class="card-header"><h3 class="card-title">Detalle por Obligación Única (<code>obligation_uid</code>)</h3><span class="muted" style="font-size:11.5px;">Clic en una fila para ver detalle</span></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Código</th><th>ID Obligación Única</th><th>Empresa</th><th>Req.</th><th>Concepto</th><th>Criticidad</th><th class="text-right">Confirmada</th><th class="text-right">Regularizada</th><th class="text-right">Pendiente</th><th>Estado</th></tr></thead>
             <tbody>
               ${d.items.map(i => `
-                <tr>
+                <tr style="cursor:pointer;" onclick="ViewsAudit.openFindingDetailDrawer('${i.id}')">
                   <td class="mono">${esc(i.code)}</td>
                   <td class="mono" style="font-size:11px;">${esc(i.obligation_uid)}</td>
                   <td>${esc(i.contractor_name)}</td>

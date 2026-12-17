@@ -201,6 +201,60 @@ def _compute_payroll_concepts_compliance(
     }
 
 
+def _compute_gross_payroll(db: Database, period_ids: list[str], worker_id: str | None = None) -> Decimal:
+    """Compute exact total gross payroll (planilla bruta) from payroll_records for the selected periods."""
+    if not period_ids:
+        return Decimal("0.00")
+    ph = ",".join("?" for _ in period_ids)
+    sql = f"SELECT boleta_total_income, plame_declared_income, boleta_base_salary FROM payroll_records WHERE period_id IN ({ph})"
+    params: list[Any] = list(period_ids)
+    if worker_id:
+        sql += " AND worker_id = ?"
+        params.append(worker_id)
+    rows = db.fetch_all(sql, tuple(params))
+    total = Decimal("0.00")
+    for r in rows:
+        gross = dec(r.get("boleta_total_income"))
+        if gross <= 0:
+            gross = dec(r.get("plame_declared_income"))
+        if gross <= 0:
+            gross = dec(r.get("boleta_base_salary"))
+        total += gross
+    return total
+
+
+def _compute_economic_risk_ratio(pending: Decimal, gross_payroll: Decimal) -> dict[str, Any]:
+    """
+    Compute % Economic Risk = (Pending Contingency / Gross Payroll) * 100.
+    Explicitly separate from % Cumplimiento Laboral and % Cumplimiento Documental.
+    """
+    if gross_payroll <= 0:
+        return {
+            "gross_payroll_total": money_str(Decimal("0.00")),
+            "economic_risk_pct": None,
+            "economic_risk_display": "Sin planilla",
+            "economic_risk_level": "SIN_DATOS",
+        }
+    pct = (pending / gross_payroll * Decimal(100)).quantize(Decimal("0.01"))
+    pct_val = float(pct)
+    if pct_val <= 0:
+        lvl = "SIN_RIESGO"
+    elif pct_val < 2.0:
+        lvl = "BAJO"
+    elif pct_val < 5.0:
+        lvl = "MODERADO"
+    elif pct_val < 10.0:
+        lvl = "ALTO"
+    else:
+        lvl = "CRITICO"
+    return {
+        "gross_payroll_total": money_str(gross_payroll),
+        "economic_risk_pct": pct_val,
+        "economic_risk_display": f"{pct:.2f}%",
+        "economic_risk_level": lvl,
+    }
+
+
 def _build_period_filter(filters: dict[str, Any], alias: str = "sp") -> tuple[str, list[Any]]:
     clauses: list[str] = ["1=1"]
     params: list[Any] = []
@@ -258,7 +312,10 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
                 "controls_pending": 0, "controls_insufficient": 0,
                 "coverage_warning": True,
             },
-            "economic": compute_deduplicated_contingencies([]),
+            "economic": {
+                **compute_deduplicated_contingencies([]),
+                **_compute_economic_risk_ratio(Decimal("0.00"), Decimal("0.00")),
+            },
             "risks": {
                 "critico": 0, "alto": 0, "medio": 0, "bajo": 0,
                 "overdue_findings": 0, "recidivists": 0, "total_findings": 0,
@@ -383,6 +440,8 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
     cump_plazos = _safe_pct(activities_on_time, activities_total)
 
     economic = compute_deduplicated_contingencies(findings)
+    gross_payroll_total = _compute_gross_payroll(db, period_ids, worker_id=filters.get("worker_id"))
+    economic.update(_compute_economic_risk_ratio(dec(economic["contingency_pending"]), gross_payroll_total))
 
     # Risk breakdown
     crit_counts = {"CRITICO": 0, "ALTO": 0, "MEDIO": 0, "BAJO": 0}
@@ -403,6 +462,8 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         c_doc_pct = _safe_pct(sum(1 for r in c_prs if r["doc_status"] == "CONFORME"), len(c_prs))
         c_lab_comp = _compute_payroll_concepts_compliance(db, c_pids, c_finds)
         c_lab_pct = c_lab_comp["cumplimiento_laboral"]
+        c_gross = _compute_gross_payroll(db, c_pids)
+        c_risk_ratio = _compute_economic_risk_ratio(dec(c_econ["contingency_pending"]), c_gross)
         contractor_ranking.append({
             "contractor_id": cid,
             "contractor_name": c_periods[0]["contractor_name"],
@@ -411,7 +472,11 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "cumplimiento_laboral": c_lab_pct["value"] or 0.0,
             "open_findings": sum(1 for f in c_finds if f["status"] != "CERRADO"),
             "critical_findings": sum(1 for f in c_finds if f["criticality"] == "CRITICO" and f["status"] != "CERRADO"),
+            "gross_payroll_total": float(c_gross),
             "contingency_pending": float(dec(c_econ["contingency_pending"])),
+            "economic_risk_pct": c_risk_ratio["economic_risk_pct"],
+            "economic_risk_display": c_risk_ratio["economic_risk_display"],
+            "economic_risk_level": c_risk_ratio["economic_risk_level"],
             "accreditation_status": c_periods[-1]["accreditation_status"],
         })
     contractor_ranking.sort(key=lambda x: (-x["cumplimiento_laboral"], x["contingency_pending"]))
@@ -443,11 +508,40 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "findings_count": len(m_finds),
         })
 
-    # 3. Findings by Requirement
-    by_req: dict[str, int] = {}
+    # 3. Findings by Requirement (clearly distinguishing Identified, Pending, and Remediated)
+    req_names = {
+        r["code"]: r["name"]
+        for r in db.fetch_all("SELECT code, name FROM requirement_catalog")
+    }
+    by_req: dict[str, dict[str, Any]] = {}
     for f in findings:
-        by_req[f["requirement_code"]] = by_req.get(f["requirement_code"], 0) + 1
-    findings_by_requirement = [{"code": k, "count": v} for k, v in sorted(by_req.items())]
+        rc = f["requirement_code"]
+        bucket = by_req.setdefault(rc, {
+            "code": rc,
+            "name": req_names.get(rc, rc),
+            "count": 0,
+            "identified": 0,
+            "pending": 0,
+            "partial": 0,
+            "remediated": 0,
+            "pending_amount": Decimal("0.00"),
+        })
+        bucket["count"] += 1
+        bucket["identified"] += 1
+        if f["status"] == "CERRADO":
+            bucket["remediated"] += 1
+        else:
+            bucket["pending"] += 1
+            if f["status"] == "SUBSANADO_PARCIALMENTE":
+                bucket["partial"] += 1
+            bucket["pending_amount"] += dec(f["contingency_pending"])
+    findings_by_requirement = [
+        {
+            **v,
+            "pending_amount": float(v["pending_amount"]),
+        }
+        for v in sorted(by_req.values(), key=lambda x: (-x["pending"], -x["count"], x["code"]))
+    ]
 
     # 4. Contingencies by Concept (with exact % share of total concept contingency)
     by_concept: dict[str, Decimal] = {}
