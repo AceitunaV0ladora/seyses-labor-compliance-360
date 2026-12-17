@@ -7,13 +7,14 @@ const Charts = {
       const val = Number(item[valueKey]) || 0;
       const pct = Math.max(2, Math.min(100, (val / max) * 100));
       const barColor = typeof color === "function" ? color(item, idx) : color;
-      const click = onClickAttr ? `data-chart-click="${esc(item[onClickAttr] || "")}" style="cursor:pointer;"` : "";
       const valText = suffix === "PEN" ? fmtPEN(val) : `${val}${suffix}`;
-      const pctText = pctKey && item[pctKey] !== undefined && item[pctKey] !== null
-        ? ` <span class="muted" style="font-weight:600;">(${Number(item[pctKey]).toFixed(1)}%)</span>`
-        : "";
+      const pctRaw = pctKey && item[pctKey] !== undefined && item[pctKey] !== null ? `${Number(item[pctKey]).toFixed(1)}%` : "";
+      const pctText = pctRaw ? ` <span class="muted" style="font-weight:600;">(${pctRaw})</span>` : "";
+      const click = onClickAttr ? `data-chart-click="${esc(item[onClickAttr] || "")}" style="cursor:pointer;"` : "";
+      const tipHint = onClickAttr ? `data-tip-hint="Clic para filtrar hallazgos asociados"` : "";
+      const tipBody = pctRaw ? `Importe / conteo: ${valText} (${pctRaw} del total)` : `Total registrado: ${valText}`;
       return `
-        <div ${click}>
+        <div ${click} data-tip-title="${esc(item[labelKey])}" data-tip-body="${esc(tipBody)}" data-tip-color="${barColor}" ${tipHint}>
           <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;margin-bottom:3px;">
             <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%;">${esc(item[labelKey])}</span>
             <span class="mono" style="font-weight:700;white-space:nowrap;">${valText}${pctText}</span>
@@ -28,40 +29,71 @@ const Charts = {
   donut(items, { labelKey, valueKey, colors, labelMap = null, tooltipMap = null, onClickAttr = "" }) {
     const total = (items || []).reduce((s, i) => s + (Number(i[valueKey]) || 0), 0);
     if (!total) return `<div class="muted" style="padding:18px;text-align:center;">Sin hallazgos abiertos.</div>`;
-    let acc = 0;
-    const r = 52, cx = 70, cy = 70, circ = 2 * Math.PI * r;
+
+    const cx = 70, cy = 70, outerR = 62, innerR = 40;
+    const polar = (r, deg) => {
+      const rad = ((deg - 90) * Math.PI) / 180;
+      return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)];
+    };
+    const sectorPath = (startDeg, endDeg) => {
+      const span = endDeg - startDeg;
+      if (span >= 359.99) {
+        // Full 360° ring using two 180° arcs
+        return [
+          `M ${cx} ${cy - outerR} A ${outerR} ${outerR} 0 1 1 ${cx} ${cy + outerR} A ${outerR} ${outerR} 0 1 1 ${cx} ${cy - outerR} Z`,
+          `M ${cx} ${cy - innerR} A ${innerR} ${innerR} 0 1 0 ${cx} ${cy + innerR} A ${innerR} ${innerR} 0 1 0 ${cx} ${cy - innerR} Z`,
+        ].join(" ");
+      }
+      const [ox1, oy1] = polar(outerR, startDeg);
+      const [ox2, oy2] = polar(outerR, endDeg);
+      const [ix1, iy1] = polar(innerR, endDeg);
+      const [ix2, iy2] = polar(innerR, startDeg);
+      const large = span > 180 ? 1 : 0;
+      return `M ${ox1.toFixed(2)} ${oy1.toFixed(2)} A ${outerR} ${outerR} 0 ${large} 1 ${ox2.toFixed(2)} ${oy2.toFixed(2)} L ${ix1.toFixed(2)} ${iy1.toFixed(2)} A ${innerR} ${innerR} 0 ${large} 0 ${ix2.toFixed(2)} ${iy2.toFixed(2)} Z`;
+    };
+
+    let curDeg = 0;
     const segs = items.map((item, idx) => {
+      const val = Number(item[valueKey]) || 0;
+      if (val <= 0) return "";
       const rawKey = String(item[labelKey] || "");
       const dispLbl = (labelMap && labelMap[rawKey]) || rawKey;
-      const val = Number(item[valueKey]) || 0;
-      const frac = val / total;
-      const dash = frac * circ;
-      const offset = -acc * circ;
-      acc += frac;
-      const tip = (tooltipMap && tooltipMap[rawKey]) ? `${dispLbl}: ${val} hallazgo(s)\n${tooltipMap[rawKey]}` : `${dispLbl}: ${val}`;
+      const color = colors[idx % colors.length];
+      const deg = (val / total) * 360;
+      const d = sectorPath(curDeg, curDeg + deg);
+      curDeg += deg;
+      const pct = ((val / total) * 100).toFixed(0);
+      const tipBody = (tooltipMap && tooltipMap[rawKey]) ? tooltipMap[rawKey] : `${val} hallazgo(s) abierto(s) (${pct}%)`;
       const clickAttr = onClickAttr ? `data-donut-click="${esc(rawKey)}" style="cursor:pointer;"` : "";
-      return `<circle ${clickAttr} r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="${colors[idx % colors.length]}" stroke-width="20" stroke-dasharray="${dash} ${circ}" stroke-dashoffset="${offset}" transform="rotate(-90 ${cx} ${cy})"><title>${esc(tip)}</title></circle>`;
+      const hintAttr = onClickAttr ? `data-tip-hint="Clic para ver estos ${val} hallazgo(s)"` : "";
+      return `<path class="donut-slice" d="${d}" fill="${color}" fill-rule="evenodd" ${clickAttr} data-tip-title="${esc(dispLbl)} — ${val} abierto(s) (${pct}%)" data-tip-body="${esc(tipBody)}" data-tip-color="${color}" ${hintAttr}/>`;
     }).join("");
+
     const legend = items.map((item, idx) => {
       const rawKey = String(item[labelKey] || "");
       const dispLbl = (labelMap && labelMap[rawKey]) || rawKey;
-      const tip = (tooltipMap && tooltipMap[rawKey]) ? `${tooltipMap[rawKey]} (Clic para ver hallazgos)` : `${dispLbl}: ${item[valueKey]}`;
+      const val = Number(item[valueKey]) || 0;
+      const pct = total ? ((val / total) * 100).toFixed(0) : "0";
+      const color = colors[idx % colors.length];
+      const tipBody = (tooltipMap && tooltipMap[rawKey]) ? tooltipMap[rawKey] : `${val} hallazgo(s) abierto(s)`;
       const clickAttr = onClickAttr ? `data-donut-click="${esc(rawKey)}"` : "";
+      const hintAttr = onClickAttr ? `data-tip-hint="Clic para filtrar hallazgos de nivel ${esc(dispLbl)}"` : "";
       return `
-      <div ${clickAttr} title="${esc(tip)}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:5px;padding:3px 6px;border-radius:3px;${onClickAttr ? "cursor:pointer;" : ""}" onmouseover="this.style.background='var(--surface-alt)'" onmouseout="this.style.background='transparent'">
-        <span style="display:flex;align-items:center;gap:6px;">
-          <span style="width:10px;height:10px;border-radius:3px;background:${colors[idx % colors.length]};display:inline-block;"></span>
+      <div ${clickAttr} data-tip-title="${esc(dispLbl)} — ${val} abierto(s) (${pct}%)" data-tip-body="${esc(tipBody)}" data-tip-color="${color}" ${hintAttr} style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:5px;padding:4px 7px;border-radius:4px;${onClickAttr ? "cursor:pointer;" : ""}" onmouseover="this.style.background='var(--surface-alt)'" onmouseout="this.style.background='transparent'">
+        <span style="display:flex;align-items:center;gap:7px;">
+          <span style="width:10px;height:10px;border-radius:3px;background:${color};display:inline-block;"></span>
           <strong>${esc(dispLbl)}</strong>
         </span>
-        <strong class="mono">${item[valueKey]}</strong>
+        <strong class="mono">${val}</strong>
       </div>`;
     }).join("");
+
     return `
       <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
-        <svg width="140" height="140" viewBox="0 0 140 140">
+        <svg width="140" height="140" viewBox="0 0 140 140" style="overflow:visible;">
           ${segs}
-          <text x="70" y="67" text-anchor="middle" font-size="20" font-weight="800" fill="currentColor">${total}</text>
-          <text x="70" y="83" text-anchor="middle" font-size="10" fill="#64748B">abiertos</text>
+          <text x="70" y="67" text-anchor="middle" font-size="20" font-weight="800" fill="currentColor" pointer-events="none">${total}</text>
+          <text x="70" y="83" text-anchor="middle" font-size="10" fill="#64748B" pointer-events="none">abiertos</text>
         </svg>
         <div style="flex:1;min-width:140px;">${legend}</div>
       </div>`;

@@ -95,18 +95,105 @@ function esc(str) {
 }
 
 const CRITICALITY_HELP = {
-  CRITICO: "CRÍTICO (Puntaje 16–25): Vulneración grave o afectación económica elevada/sistémica. Acción: Escalar inmediatamente a Statkraft y realizar seguimiento prioritario hasta acreditar la subsanación.",
-  ALTO: "ALTO (Puntaje 10–15): Incumplimiento recurrente o con afectación colectiva/significativa. Acción: Notificar el incumplimiento, solicitar plan correctivo y realizar seguimiento prioritario.",
-  MEDIO: "MODERADO (Puntaje 5–9): Incidencia ocasional con afectación económica individual o deficiencia puntual. Acción: Solicitar evidencia de subsanación y verificar su cumplimiento.",
-  BAJO: "BAJO (Puntaje 1–4): Incidencia formal o diferencia menor aislada. Acción: Solicitar corrección ordinaria.",
+  CRITICO: "Puntaje P × I: 16–25. Vulneración grave o afectación económica elevada/sistémica. Acción: Escalar inmediatamente a Statkraft y realizar seguimiento prioritario hasta acreditar la subsanación.",
+  ALTO: "Puntaje P × I: 10–15. Incumplimiento recurrente o con afectación colectiva/significativa. Acción: Notificar el incumplimiento, solicitar plan correctivo y realizar seguimiento prioritario.",
+  MEDIO: "Puntaje P × I: 5–9. Incidencia ocasional con afectación económica individual o deficiencia puntual. Acción: Solicitar evidencia de subsanación y verificar su cumplimiento.",
+  BAJO: "Puntaje P × I: 1–4. Incidencia formal o diferencia menor aislada. Acción: Solicitar corrección ordinaria.",
+};
+
+const CRITICALITY_COLOR = {
+  CRITICO: "#C53030",
+  ALTO: "#D97706",
+  MEDIO: "#117894",
+  BAJO: "#64748B",
 };
 
 function badgeCriticality(c) {
   const map = { CRITICO: "badge-red", ALTO: "badge-amber", MEDIO: "badge-blue", BAJO: "badge-gray" };
   const lbl = { CRITICO: "CRÍTICO", ALTO: "ALTO", MEDIO: "MODERADO", BAJO: "BAJO" };
+  const label = lbl[c] || c;
   const tip = CRITICALITY_HELP[c] || "";
-  return `<span class="badge ${map[c] || "badge-gray"}" title="${esc(tip)}" style="cursor:help;">${esc(lbl[c] || c)}</span>`;
+  const color = CRITICALITY_COLOR[c] || "#117894";
+  return `<span class="badge ${map[c] || "badge-gray"}" data-tip-title="Nivel ${esc(label)}" data-tip-body="${esc(tip)}" data-tip-color="${color}" style="cursor:help;">${esc(label)}</span>`;
 }
+
+// Instant Floating Tooltip Controller (works on HTML + SVG elements with 0ms delay)
+(function initSeysesTooltips() {
+  let tipEl = null;
+  let activeTarget = null;
+
+  function ensureTip() {
+    if (!tipEl) {
+      tipEl = document.createElement("div");
+      tipEl.id = "seyses-tooltip";
+      tipEl.setAttribute("role", "tooltip");
+      document.body.appendChild(tipEl);
+    }
+    return tipEl;
+  }
+
+  function positionTip(e) {
+    if (!tipEl || !tipEl.classList.contains("visible")) return;
+    const pad = 14;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = tipEl.getBoundingClientRect();
+    let x = e.clientX + pad;
+    let y = e.clientY + pad;
+    if (x + rect.width > vw - 10) x = Math.max(10, e.clientX - rect.width - pad);
+    if (y + rect.height > vh - 10) y = Math.max(10, e.clientY - rect.height - pad);
+    tipEl.style.left = `${x}px`;
+    tipEl.style.top = `${y}px`;
+  }
+
+  function hideTip() {
+    activeTarget = null;
+    if (tipEl) tipEl.classList.remove("visible");
+  }
+
+  document.addEventListener("mouseover", (e) => {
+    const target = e.target && e.target.closest ? e.target.closest("[data-tip-body]") : null;
+    if (!target) {
+      if (activeTarget) hideTip();
+      return;
+    }
+    if (target === activeTarget) return;
+    activeTarget = target;
+    const el = ensureTip();
+    const title = target.getAttribute("data-tip-title") || "";
+    const body = target.getAttribute("data-tip-body") || "";
+    const color = target.getAttribute("data-tip-color") || "#117894";
+    const hint = target.getAttribute("data-tip-hint") || "";
+    el.innerHTML = `
+      ${title ? `<div class="tt-head"><span class="tt-dot" style="background:${esc(color)};"></span><span>${esc(title)}</span></div>` : ""}
+      <div class="tt-body">${esc(body)}</div>
+      ${hint ? `<div class="tt-hint">${esc(hint)}</div>` : ""}
+    `;
+    el.classList.add("visible");
+    positionTip(e);
+  });
+
+  document.addEventListener("mousemove", (e) => {
+    if (!activeTarget) return;
+    const target = e.target && e.target.closest ? e.target.closest("[data-tip-body]") : null;
+    if (!target) {
+      hideTip();
+      return;
+    }
+    positionTip(e);
+  });
+
+  document.addEventListener("mouseout", (e) => {
+    if (!activeTarget) return;
+    const to = e.relatedTarget;
+    if (!to || !to.closest || !to.closest("[data-tip-body]")) {
+      hideTip();
+    }
+  });
+
+  window.addEventListener("scroll", hideTip, true);
+  document.addEventListener("click", hideTip, true);
+})();
 
 function badgeStatus(st) {
   if (!st) return `<span class="badge badge-gray">—</span>`;

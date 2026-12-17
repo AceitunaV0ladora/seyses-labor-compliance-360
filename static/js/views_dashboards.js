@@ -189,7 +189,7 @@ const ViewsDashboards = {
                     ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
                     : `<span class="badge ${ec.compliance_pct >= 80 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`;
                   const rowClick = ec.sample_finding_id
-                    ? `style="cursor:pointer;" title="Clic para abrir el detalle del hallazgo ${esc(ec.sample_finding_code || "")}" onclick="ViewsAudit.openFindingDetailDrawer('${ec.sample_finding_id}')"`
+                    ? `style="cursor:pointer;" data-tip-title="${esc(ec.name)} (${esc(ec.req)})" data-tip-body="${ec.non_conform_count} observado(s) de ${ec.evaluated_count} evaluaciones · Pendiente: ${fmtPEN(ec.economic_difference)}" data-tip-color="#C53030" data-tip-hint="Clic para abrir el detalle del hallazgo ${esc(ec.sample_finding_code || "")}" onclick="ViewsAudit.openFindingDetailDrawer('${ec.sample_finding_id}')"`
                     : "";
                   return `
                     <tr ${rowClick}>

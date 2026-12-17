@@ -233,9 +233,9 @@ const ViewsAudit = {
                 const scVal = fi.risk_score || (pVal * iVal);
                 const regNum = Number(fi.regularized_amount || 0);
                 const pendNum = Number(fi.contingency_pending || 0);
-                const rowTip = `${fi.code} — ${CRITICALITY_HELP[fi.criticality] || ""} (Clic para ver detalle completo)`;
+                const rowTipBody = `${fi.labor_concept} (${fi.contractor_name} · ${fi.period_code}) — P=${pVal} × I=${iVal} = ${scVal}. ${CRITICALITY_HELP[fi.criticality] || ""}`;
                 return `
-                <tr style="cursor:pointer;" title="${esc(rowTip)}" onclick="ViewsAudit.openFindingDetailDrawer('${fi.id}')">
+                <tr style="cursor:pointer;" data-tip-title="${esc(fi.code)} — ${esc(fi.worker_name || "General")}" data-tip-body="${esc(rowTipBody)}" data-tip-color="${CRITICALITY_COLOR[fi.criticality] || "#117894"}" data-tip-hint="Clic para abrir el detalle completo del hallazgo" onclick="ViewsAudit.openFindingDetailDrawer('${fi.id}')">
                   <td class="mono">
                     <strong>${esc(fi.code)}</strong>
                     ${fi.is_recidivist ? `<div><span class="badge badge-red" style="font-size:10px;">REINCIDENCIA</span></div>` : ""}
