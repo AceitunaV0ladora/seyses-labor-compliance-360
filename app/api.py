@@ -1428,6 +1428,8 @@ async def handle_findings(request: web.Request) -> web.Response:
     if request.method == "GET":
         f = _scoped_filters(request, user)
         demo_tag = request.rel_url.query.get("demo_tag")
+        finding_id = request.rel_url.query.get("finding_id")
+        only_open = request.rel_url.query.get("only_open")
         clauses, params = ["1=1"], []
         for col, key in [
             ("fi.client_id", "client_id"), ("fi.project_id", "project_id"),
@@ -1441,6 +1443,11 @@ async def handle_findings(request: web.Request) -> web.Response:
         if demo_tag:
             clauses.append("fi.demo_tag = ?")
             params.append(demo_tag)
+        if finding_id:
+            clauses.append("fi.id = ?")
+            params.append(finding_id)
+        if only_open in ("1", "true"):
+            clauses.append("fi.status != 'CERRADO'")
         rows = db.fetch_all(
             f"""SELECT fi.*, c.business_name AS contractor_name, p.name AS project_name,
                        sp.period_code, rc.name AS requirement_name,
@@ -2295,7 +2302,7 @@ async def handle_reload_audit_excel(request: web.Request) -> web.Response:
     if ctype.startswith("multipart/"):
         reader = await request.multipart()
         raw_bytes = b""
-        filename = "Auditoria_Laboral_2027_Enero_Abril.xlsx"
+        filename = "Auditoria_Laboral_2027_Demo_Limpia.xlsx"
         async for part in reader:
             if part.name == "mode" and not part.filename:
                 mode = (await part.text()).strip().lower() or "sync"

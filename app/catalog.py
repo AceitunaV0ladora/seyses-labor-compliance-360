@@ -208,45 +208,48 @@ INITIAL_VALIDATION_CRITERIA: list[dict[str, Any]] = [
 ]
 
 # ============================================================================
-# EXACT 30 ECONOMIC PAYROLL VALIDATION CONCEPTS (BASE FOR % CUMPLIMIENTO LABORAL)
-# Formula: % Cumplimiento Laboral = (Conceptos económicos conformes / Conceptos económicos exigibles) × 100
+# EXACT 27 ECONOMIC PAYROLL VALIDATION CONCEPTS (BASE FOR % CUMPLIMIENTO LABORAL)
+# Note: Insurance policies (SCTR salud, SCTR pensión, Vida Ley) are audited under REQ-02/REQ-03
+# and intentionally excluded from the payroll calculation matrix.
+# Formula: % Cumplimiento Laboral = (Evaluaciones conformes / (Trabajadores × 27 conceptos)) × 100
 # ============================================================================
-ECONOMIC_CONCEPTS_30: list[dict[str, Any]] = [
-    {"seq": 1,  "code": "ECON-01", "excel_name": "Sueldo",              "name": "Sueldo",                         "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 003-97-TR / D.S. N.° 006-2024-TR", "crit": "ALTO"},
-    {"seq": 2,  "code": "ECON-02", "excel_name": "Asignación familiar", "name": "Asignación familiar",            "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 25129 y D.S. N.° 035-90-TR",         "crit": "ALTO"},
-    {"seq": 3,  "code": "ECON-03", "excel_name": "Bono regular",        "name": "Bono regular",                   "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 003-97-TR Art. 6",                  "crit": "MEDIO"},
-    {"seq": 4,  "code": "ECON-04", "excel_name": "HE 25%",              "name": "HE 25%",                         "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 007-2002-TR Art. 10",               "crit": "ALTO"},
-    {"seq": 5,  "code": "ECON-05", "excel_name": "HE 35%",              "name": "HE 35%",                         "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 007-2002-TR Art. 10",               "crit": "ALTO"},
-    {"seq": 6,  "code": "ECON-06", "excel_name": "HE 100%",             "name": "HE 100%",                        "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.L. N.° 713 Art. 3 / D.S. N.° 007-2002-TR", "crit": "ALTO"},
-    {"seq": 7,  "code": "ECON-07", "excel_name": "Feriado",             "name": "Feriado",                        "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.L. N.° 713 Art. 9",                        "crit": "ALTO"},
-    {"seq": 8,  "code": "ECON-08", "excel_name": "Vacaciones",          "name": "Vacaciones",                     "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.L. N.° 713",                               "crit": "ALTO"},
-    {"seq": 9,  "code": "ECON-09", "excel_name": "Descanso médico",     "name": "Descanso médico",                "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 26790 Art. 12",                      "crit": "MEDIO"},
-    {"seq": 10, "code": "ECON-10", "excel_name": "Lic. paternidad",     "name": "Licencia de paternidad",         "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 29409 / Ley N.° 30807",              "crit": "MEDIO"},
-    {"seq": 11, "code": "ECON-11", "excel_name": "Lic. grave",          "name": "Licencia por enfermedad grave",  "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 30012",                              "crit": "MEDIO"},
-    {"seq": 12, "code": "ECON-12", "excel_name": "Lic. fallecimiento",  "name": "Licencia por fallecimiento",     "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 31602",                              "crit": "MEDIO"},
-    {"seq": 13, "code": "ECON-13", "excel_name": "Bono extraordinario", "name": "Bono extraordinario",            "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 001-97-TR Art. 19",                 "crit": "BAJO"},
-    {"seq": 14, "code": "ECON-14", "excel_name": "Movilidad",           "name": "Movilidad",                      "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 001-97-TR Art. 19 inc. e)",         "crit": "BAJO"},
-    {"seq": 15, "code": "ECON-15", "excel_name": "Sub. acc. laboral",   "name": "Subsidio accidente laboral",     "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 26790 / D.S. N.° 003-98-SA",         "crit": "ALTO"},
-    {"seq": 16, "code": "ECON-16", "excel_name": "Sub. acc. común",     "name": "Subsidio accidente común",       "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 26790",                              "crit": "ALTO"},
-    {"seq": 17, "code": "ECON-17", "excel_name": "Sub. enfermedad",     "name": "Subsidio enfermedad",            "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 26790 Art. 12",                      "crit": "ALTO"},
-    {"seq": 18, "code": "ECON-18", "excel_name": "Sub. maternidad",     "name": "Subsidio maternidad",            "nature": "Ingreso",      "kpi_flag": "Sí",  "req": "REQ-01", "legal": "Ley N.° 26790 / Ley N.° 26644",              "crit": "ALTO"},
-    {"seq": 19, "code": "ECON-19", "excel_name": "Tardanzas",           "name": "Tardanzas",                      "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-04", "legal": "D.S. N.° 004-2006-TR",                       "crit": "MEDIO"},
-    {"seq": 20, "code": "ECON-20", "excel_name": "Otros descuentos",    "name": "Otros descuentos",               "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 001-98-TR",                         "crit": "MEDIO"},
-    {"seq": 21, "code": "ECON-21", "excel_name": "AFP fondo",           "name": "AFP fondo",                      "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-06", "legal": "D.S. N.° 054-97-EF",                         "crit": "ALTO"},
-    {"seq": 22, "code": "ECON-22", "excel_name": "AFP seguro",          "name": "AFP seguro",                     "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-06", "legal": "D.S. N.° 054-97-EF",                         "crit": "ALTO"},
-    {"seq": 23, "code": "ECON-23", "excel_name": "AFP comisión",        "name": "AFP comisión",                   "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-06", "legal": "D.S. N.° 054-97-EF",                         "crit": "ALTO"},
-    {"seq": 24, "code": "ECON-24", "excel_name": "ONP",                 "name": "ONP",                            "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-06", "legal": "D.L. N.° 19990 / Ley N.° 26504",             "crit": "ALTO"},
-    {"seq": 25, "code": "ECON-25", "excel_name": "Quinta categoría",    "name": "Quinta categoría",               "nature": "Descuento",    "kpi_flag": "Sí",  "req": "REQ-07", "legal": "D.S. N.° 179-2004-EF Art. 34",               "crit": "MEDIO"},
-    {"seq": 26, "code": "ECON-26", "excel_name": "EsSalud",             "name": "EsSalud",                        "nature": "Aporte",       "kpi_flag": "Sí",  "req": "REQ-06", "legal": "Ley N.° 26790 Art. 6",                       "crit": "ALTO"},
-    {"seq": 27, "code": "ECON-27", "excel_name": "SCTR salud",          "name": "SCTR salud",                     "nature": "Aporte",       "kpi_flag": "Sí*", "req": "REQ-02", "legal": "Ley N.° 26790 / D.S. N.° 003-98-SA",         "crit": "CRITICO"},
-    {"seq": 28, "code": "ECON-28", "excel_name": "SCTR pensión",        "name": "SCTR pensión",                   "nature": "Aporte",       "kpi_flag": "Sí*", "req": "REQ-02", "legal": "Ley N.° 26790 / D.S. N.° 003-98-SA",         "crit": "CRITICO"},
-    {"seq": 29, "code": "ECON-29", "excel_name": "Vida Ley",            "name": "Vida Ley",                       "nature": "Aporte",       "kpi_flag": "Sí*", "req": "REQ-03", "legal": "D.L. N.° 688 / D.U. N.° 044-2019",           "crit": "ALTO"},
-    {"seq": 30, "code": "ECON-30", "excel_name": "Depósito bancario",   "name": "Depósito bancario",              "nature": "Conciliación", "kpi_flag": "Sí",  "req": "REQ-01", "legal": "D.S. N.° 001-98-TR (Conciliación bancaria)", "crit": "CRITICO"},
-]
+EXCLUDED_POLICY_CONCEPTS: set[str] = {"sctr salud", "sctr pensión", "sctr pension", "vida ley"}
 
-ECONOMIC_CONCEPT_BY_CODE: dict[str, dict[str, Any]] = {c["code"]: c for c in ECONOMIC_CONCEPTS_30}
+ECONOMIC_CONCEPTS_PAYROLL: list[dict[str, Any]] = [
+    {"seq": 1,  "code": "ECON-01", "excel_name": "Sueldo",              "name": "Sueldo",                         "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 003-97-TR / D.S. N.° 006-2024-TR", "crit": "ALTO"},
+    {"seq": 2,  "code": "ECON-02", "excel_name": "Asignación familiar", "name": "Asignación familiar",            "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 25129 y D.S. N.° 035-90-TR",         "crit": "ALTO"},
+    {"seq": 3,  "code": "ECON-03", "excel_name": "Bono regular",        "name": "Bono regular",                   "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 003-97-TR Art. 6",                  "crit": "MEDIO"},
+    {"seq": 4,  "code": "ECON-04", "excel_name": "HE 25%",              "name": "HE 25%",                         "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 007-2002-TR Art. 10",               "crit": "ALTO"},
+    {"seq": 5,  "code": "ECON-05", "excel_name": "HE 35%",              "name": "HE 35%",                         "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 007-2002-TR Art. 10",               "crit": "ALTO"},
+    {"seq": 6,  "code": "ECON-06", "excel_name": "HE 100%",             "name": "HE 100%",                        "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.L. N.° 713 Art. 3 / D.S. N.° 007-2002-TR", "crit": "ALTO"},
+    {"seq": 7,  "code": "ECON-07", "excel_name": "Feriado",             "name": "Feriado",                        "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.L. N.° 713 Art. 9",                        "crit": "ALTO"},
+    {"seq": 8,  "code": "ECON-08", "excel_name": "Vacaciones",          "name": "Vacaciones",                     "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.L. N.° 713",                               "crit": "ALTO"},
+    {"seq": 9,  "code": "ECON-09", "excel_name": "Descanso médico",     "name": "Descanso médico",                "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 26790 Art. 12",                      "crit": "MEDIO"},
+    {"seq": 10, "code": "ECON-10", "excel_name": "Lic. paternidad",     "name": "Licencia de paternidad",         "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 29409 / Ley N.° 30807",              "crit": "MEDIO"},
+    {"seq": 11, "code": "ECON-11", "excel_name": "Lic. grave",          "name": "Licencia por enfermedad grave",  "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 30012",                              "crit": "MEDIO"},
+    {"seq": 12, "code": "ECON-12", "excel_name": "Lic. fallecimiento",  "name": "Licencia por fallecimiento",     "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 31602",                              "crit": "MEDIO"},
+    {"seq": 13, "code": "ECON-13", "excel_name": "Bono extraordinario", "name": "Bono extraordinario",            "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 001-97-TR Art. 19",                 "crit": "BAJO"},
+    {"seq": 14, "code": "ECON-14", "excel_name": "Movilidad",           "name": "Movilidad",                      "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 001-97-TR Art. 19 inc. e)",         "crit": "BAJO"},
+    {"seq": 15, "code": "ECON-15", "excel_name": "Sub. acc. laboral",   "name": "Subsidio accidente laboral",     "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 26790 / D.S. N.° 003-98-SA",         "crit": "ALTO"},
+    {"seq": 16, "code": "ECON-16", "excel_name": "Sub. acc. común",     "name": "Subsidio accidente común",       "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 26790",                              "crit": "ALTO"},
+    {"seq": 17, "code": "ECON-17", "excel_name": "Sub. enfermedad",     "name": "Subsidio enfermedad",            "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 26790 Art. 12",                      "crit": "ALTO"},
+    {"seq": 18, "code": "ECON-18", "excel_name": "Sub. maternidad",     "name": "Subsidio maternidad",            "nature": "Ingreso",      "kpi_flag": "Sí", "req": "REQ-01", "legal": "Ley N.° 26790 / Ley N.° 26644",              "crit": "ALTO"},
+    {"seq": 19, "code": "ECON-19", "excel_name": "Tardanzas",           "name": "Tardanzas",                      "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-04", "legal": "D.S. N.° 004-2006-TR",                       "crit": "MEDIO"},
+    {"seq": 20, "code": "ECON-20", "excel_name": "Otros descuentos",    "name": "Otros descuentos",               "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 001-98-TR",                         "crit": "MEDIO"},
+    {"seq": 21, "code": "ECON-21", "excel_name": "AFP fondo",           "name": "AFP fondo",                      "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-06", "legal": "D.S. N.° 054-97-EF",                         "crit": "ALTO"},
+    {"seq": 22, "code": "ECON-22", "excel_name": "AFP seguro",          "name": "AFP seguro",                     "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-06", "legal": "D.S. N.° 054-97-EF",                         "crit": "ALTO"},
+    {"seq": 23, "code": "ECON-23", "excel_name": "AFP comisión",        "name": "AFP comisión",                   "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-06", "legal": "D.S. N.° 054-97-EF",                         "crit": "ALTO"},
+    {"seq": 24, "code": "ECON-24", "excel_name": "ONP",                 "name": "ONP",                            "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-06", "legal": "D.L. N.° 19990 / Ley N.° 26504",             "crit": "ALTO"},
+    {"seq": 25, "code": "ECON-25", "excel_name": "Quinta categoría",    "name": "Quinta categoría",               "nature": "Descuento",    "kpi_flag": "Sí", "req": "REQ-07", "legal": "D.S. N.° 179-2004-EF Art. 34",               "crit": "MEDIO"},
+    {"seq": 26, "code": "ECON-26", "excel_name": "EsSalud",             "name": "EsSalud",                        "nature": "Aporte",       "kpi_flag": "Sí", "req": "REQ-06", "legal": "Ley N.° 26790 Art. 6",                       "crit": "ALTO"},
+    {"seq": 27, "code": "ECON-27", "excel_name": "Depósito bancario",   "name": "Depósito bancario",              "nature": "Conciliación", "kpi_flag": "Sí", "req": "REQ-01", "legal": "D.S. N.° 001-98-TR (Conciliación bancaria)", "crit": "CRITICO"},
+]
+# Backwards-compatible alias
+ECONOMIC_CONCEPTS_30 = ECONOMIC_CONCEPTS_PAYROLL
+
+ECONOMIC_CONCEPT_BY_CODE: dict[str, dict[str, Any]] = {c["code"]: c for c in ECONOMIC_CONCEPTS_PAYROLL}
 ECONOMIC_CONCEPT_BY_NAME: dict[str, dict[str, Any]] = {}
-for _ec in ECONOMIC_CONCEPTS_30:
+for _ec in ECONOMIC_CONCEPTS_PAYROLL:
     ECONOMIC_CONCEPT_BY_NAME[_ec["excel_name"].strip().lower()] = _ec
     ECONOMIC_CONCEPT_BY_NAME[_ec["name"].strip().lower()] = _ec
 
@@ -329,14 +332,30 @@ def seed_master_catalogs(db: Database) -> None:
                     legal, regime, per, vtype, calc_m, formula, ev, crit, mand,
                 ),
             )
-        for ec in ECONOMIC_CONCEPTS_30:
+        # Deactivate deprecated insurance-policy ECON rows on upgraded DBs
+        conn.execute(
+            """UPDATE validation_criteria SET active = 0
+               WHERE validation_type = 'NOMINA_ECONOMICA'
+                 AND criterion_code NOT IN ({})""".format(",".join("?" for _ in ECONOMIC_CONCEPTS_PAYROLL)),
+            tuple(ec["code"] for ec in ECONOMIC_CONCEPTS_PAYROLL),
+        )
+        for ec in ECONOMIC_CONCEPTS_PAYROLL:
             conn.execute(
-                """INSERT OR IGNORE INTO validation_criteria
+                """INSERT INTO validation_criteria
                    (id, requirement_code, criterion_code, labor_category, labor_obligation, evaluated_concept,
                     control_description, doc_source, complementary_source, legal_basis, applicable_regime,
                     periodicity, validation_type, calculation_method, formula, expected_evidence,
                     default_criticality, version, is_mandatory_for_accreditation, active)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'TODOS', 'MENSUAL', 'NOMINA_ECONOMICA', ?, ?, ?, ?, '2.0', 1, 1)""",
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'TODOS', 'MENSUAL', 'NOMINA_ECONOMICA', ?, ?, ?, ?, '2.1', 1, 1)
+                   ON CONFLICT(criterion_code) DO UPDATE SET
+                    requirement_code=excluded.requirement_code,
+                    labor_category=excluded.labor_category,
+                    labor_obligation=excluded.labor_obligation,
+                    evaluated_concept=excluded.evaluated_concept,
+                    control_description=excluded.control_description,
+                    legal_basis=excluded.legal_basis,
+                    default_criticality=excluded.default_criticality,
+                    active=1""",
                 (
                     new_id(),
                     ec["req"],

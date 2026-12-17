@@ -4,7 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from app.catalog import ECONOMIC_CONCEPT_BY_NAME, ECONOMIC_CONCEPTS_30
+from app.catalog import ECONOMIC_CONCEPT_BY_NAME, ECONOMIC_CONCEPTS_PAYROLL
 from app.config import dec, money_str, now_iso
 from app.db import Database
 from app.engines.risk_engine import RISK_LEVEL_BY_CODE, build_risk_matrix_5x5
@@ -59,15 +59,21 @@ def compute_deduplicated_contingencies(findings: list[dict[str, Any]]) -> dict[s
     rem_diff = Decimal("0.00")
     prev_diff = Decimal("0.00")
     ben_diff = Decimal("0.00")
+    pol_diff = Decimal("0.00")
     for v in by_uid.values():
         ft = str(v["finding_type"])
         req = str(v["requirement_code"])
-        amt = v["confirmed"] if v["confirmed"] > 0 else v["potential"]
-        if ft in ("DIFERENCIA_PREVISIONAL",) or req in ("REQ-06", "REQ-11"):
-            prev_diff += amt
-        elif ft in ("DIFERENCIA_BENEFICIOS_SOCIALES",) or req in ("REQ-12", "REQ-13", "REQ-14", "REQ-15"):
+        concept_low = str(v["labor_concept"] or "").strip().lower()
+        amt = v["confirmed"]
+        if amt <= Decimal("0.00"):
+            continue
+        if ft == "FALTA_COBERTURA_ACREDITADA" or req in ("REQ-02", "REQ-03") or concept_low in ("sctr salud", "sctr pensión", "sctr pension", "vida ley"):
+            pol_diff += amt
+        elif ft == "DIFERENCIA_BENEFICIOS_SOCIALES" or req in ("REQ-12", "REQ-13", "REQ-14", "REQ-15"):
             ben_diff += amt
-        elif ft in ("DIFERENCIA_REMUNERATIVA", "ERROR_CALCULO", "PAGO_INCOMPLETO", "PAGO_NO_ACREDITADO"):
+        elif ft == "DIFERENCIA_PREVISIONAL" or req in ("REQ-06", "REQ-07", "REQ-11") or concept_low in ("afp fondo", "afp seguro", "afp comisión", "afp comision", "onp", "essalud", "quinta categoría", "quinta categoria"):
+            prev_diff += amt
+        else:
             rem_diff += amt
 
     return {
@@ -79,6 +85,119 @@ def compute_deduplicated_contingencies(findings: list[dict[str, Any]]) -> dict[s
         "diff_remunerativas": money_str(rem_diff),
         "diff_previsionales": money_str(prev_diff),
         "diff_beneficios_sociales": money_str(ben_diff),
+        "diff_seguros_polizas": money_str(pol_diff),
+    }
+
+
+def _compute_payroll_concepts_compliance(
+    db: Database,
+    period_ids: list[str],
+    findings: list[dict[str, Any]],
+    worker_id: str | None = None,
+) -> dict[str, Any]:
+    """
+    Single-source-of-truth calculation for % Cumplimiento Laboral over Worker × 27 Economic Payroll Concepts:
+      Total Evaluaciones Auditadas = (Trabajadores × Periodos auditados) × 27 conceptos económicos
+      Evaluaciones Observadas      = hallazgos abiertos (status != CERRADO) en esos 27 conceptos
+      Evaluaciones Conformes       = Total Auditadas − Observadas
+      % Cumplimiento Laboral       = (Conformes / Total Auditadas) × 100
+    Excludes insurance policies (SCTR salud, SCTR pensión, Vida Ley) and never mixes confusing 'NA'.
+    """
+    n_concepts = len(ECONOMIC_CONCEPTS_PAYROLL)
+    if not period_ids:
+        return {
+            "worker_period_slots": 0,
+            "concepts_count": n_concepts,
+            "total_audited": 0,
+            "conform": 0,
+            "observed": 0,
+            "cumplimiento_laboral": _safe_pct(0, 0),
+            "matrix": [],
+        }
+
+    ph = ",".join("?" for _ in period_ids)
+    if worker_id:
+        slots_row = db.fetch_one(
+            f"SELECT COUNT(*) AS cnt FROM payroll_records WHERE period_id IN ({ph}) AND worker_id = ?",
+            (*period_ids, worker_id),
+        )
+        slots = int(slots_row["cnt"] or 0)
+        if slots == 0:
+            slots = len(period_ids)
+    else:
+        slots_row = db.fetch_one(
+            f"SELECT COUNT(*) AS cnt FROM payroll_records WHERE period_id IN ({ph})",
+            tuple(period_ids),
+        )
+        slots = int(slots_row["cnt"] or 0)
+        if slots == 0:
+            # Fallback to registered workers of those periods' contractors
+            fb_row = db.fetch_one(
+                f"""SELECT COUNT(*) AS cnt
+                    FROM supervision_periods sp
+                    JOIN workers w ON w.contractor_id = sp.contractor_id
+                    WHERE sp.id IN ({ph})""",
+                tuple(period_ids),
+            )
+            slots = int(fb_row["cnt"] or 0)
+
+    total_audited = slots * n_concepts
+
+    # Map open findings onto the 27 economic concepts (deduplicated per period+worker+concept)
+    obs_by_code: dict[str, dict[tuple[str, str], dict[str, Any]]] = {}
+    for f in findings:
+        if f.get("status") == "CERRADO":
+            continue
+        if worker_id and f.get("worker_id") != worker_id:
+            continue
+        cname = str(f.get("labor_concept") or "").strip().lower()
+        ec = ECONOMIC_CONCEPT_BY_NAME.get(cname)
+        if not ec:
+            continue
+        key = (str(f.get("period_id") or ""), str(f.get("worker_id") or f.get("id") or ""))
+        bucket = obs_by_code.setdefault(ec["code"], {})
+        if key not in bucket:
+            bucket[key] = f
+
+    total_observed = 0
+    matrix: list[dict[str, Any]] = []
+    for ec in ECONOMIC_CONCEPTS_PAYROLL:
+        obs_map = obs_by_code.get(ec["code"], {})
+        obs_cnt = len(obs_map)
+        conf_cnt = max(0, slots - obs_cnt)
+        total_observed += obs_cnt
+        pend_sum = sum((dec(f.get("contingency_pending")) for f in obs_map.values()), Decimal("0.00"))
+        pct = _safe_pct(conf_cnt, slots)
+        first_f = next(iter(obs_map.values()), None)
+        matrix.append({
+            "seq": ec["seq"],
+            "code": ec["code"],
+            "name": ec["name"],
+            "excel_name": ec["excel_name"],
+            "nature": ec["nature"],
+            "kpi_flag": ec["kpi_flag"],
+            "req": ec["req"],
+            "evaluated_count": slots,
+            "exigible_count": slots,
+            "conform_count": conf_cnt,
+            "non_conform_count": obs_cnt,
+            "na_count": 0,
+            "compliance_pct": pct["value"],
+            "compliance_display": pct["display"],
+            "economic_difference": money_str(pend_sum),
+            "sample_finding_id": first_f["id"] if first_f else None,
+            "sample_finding_code": first_f["code"] if first_f else None,
+        })
+
+    total_conform = max(0, total_audited - total_observed)
+    return {
+        "worker_period_slots": slots,
+        "concepts_count": n_concepts,
+        "total_audited": total_audited,
+        "conform": total_conform,
+        "observed": total_observed,
+        "cumplimiento_laboral": _safe_pct(total_conform, total_audited),
+        "matrix": matrix,
     }
 
 
@@ -195,7 +314,7 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
     reqs_observed = sum(1 for r in applicable_prs if r["doc_status"] in ("OBSERVADO", "SUBSANACION_PRESENTADA"))
     reqs_conform = sum(1 for r in applicable_prs if r["doc_status"] == "CONFORME")
 
-    # Validation Controls (30 Economic Payroll Concepts ECON-01..30 + Documentary VAL-*)
+    # Validation Controls (for coverage monitoring)
     eval_rows = db.fetch_all(
         f"""SELECT ve.*, vc.criterion_code, vc.validation_type, vc.evaluated_concept, vc.labor_category
             FROM validation_evaluations ve
@@ -203,14 +322,8 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             WHERE ve.period_id IN ({ph})""",
         tuple(period_ids),
     )
-    econ_evals = [e for e in eval_rows if e["validation_type"] == "NOMINA_ECONOMICA"]
-    # Formula oficial % Cumplimiento Laboral = Conceptos económicos conformes / Conceptos económicos exigibles × 100
-    target_evals = econ_evals if econ_evals else eval_rows
-    app_evals = [e for e in target_evals if e["result"] != "NO_APLICABLE"]
+    app_evals = [e for e in eval_rows if e["result"] != "NO_APLICABLE"]
     conclusive_evals = [e for e in app_evals if e["result"] in ("CONFORME", "NO_CONFORME")]
-    conform_evals = [e for e in conclusive_evals if e["result"] == "CONFORME"]
-    econ_non_conform = sum(1 for e in conclusive_evals if e["result"] == "NO_CONFORME")
-    econ_na = sum(1 for e in target_evals if e["result"] == "NO_APLICABLE")
     controls_pending = sum(1 for e in app_evals if e["result"] in ("PENDIENTE_EVALUACION", "REQUIERE_REVISION_ESPECIALIZADA"))
     controls_insufficient = sum(1 for e in app_evals if e["result"] == "INFORMACION_INSUFICIENTE")
 
@@ -231,7 +344,12 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         f_params.append(filters["worker_id"])
 
     findings = db.fetch_all(f"SELECT * FROM findings WHERE {f_where}", tuple(f_params))
-    workers_affected = len({f["worker_id"] for f in findings if f.get("worker_id")})
+    workers_affected = len({f["worker_id"] for f in findings if f.get("worker_id") and f.get("status") != "CERRADO"})
+
+    # Official % Cumplimiento Laboral = Conformes / (Trabajadores × 27 conceptos económicos) × 100
+    payroll_comp = _compute_payroll_concepts_compliance(
+        db, period_ids, findings, worker_id=filters.get("worker_id")
+    )
 
     notified_findings = [f for f in findings if f["notified_at"] is not None]
     closed_remediated = [f for f in notified_findings if f["status"] == "CERRADO"]
@@ -258,8 +376,8 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
 
     avance_doc = _safe_pct(reqs_submitted, reqs_applicable)
     cump_doc = _safe_pct(reqs_conform, reqs_applicable)
-    cump_lab = _safe_pct(len(conform_evals), len(conclusive_evals))
-    cob_eval = _safe_pct(len(conclusive_evals), len(app_evals))
+    cump_lab = payroll_comp["cumplimiento_laboral"]
+    cob_eval = _safe_pct(len(conclusive_evals), len(app_evals)) if app_evals else _safe_pct(payroll_comp["total_audited"], payroll_comp["total_audited"])
     cob_trab = _safe_pct(workers_evaluated, workers_registered)
     tasa_sub = _safe_pct(len(closed_remediated), len(notified_findings))
     cump_plazos = _safe_pct(activities_on_time, activities_total)
@@ -277,13 +395,14 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
     contractor_ranking = []
     for cid in contractor_ids:
         c_periods = [p for p in periods if p["contractor_id"] == cid]
-        c_pids = {p["id"] for p in c_periods}
-        c_prs = [r for r in applicable_prs if r["period_id"] in c_pids]
-        c_evals = [e for e in conclusive_evals if e["period_id"] in c_pids]
+        c_pids = [p["id"] for p in c_periods]
+        c_pids_set = set(c_pids)
+        c_prs = [r for r in applicable_prs if r["period_id"] in c_pids_set]
         c_finds = [f for f in findings if f["contractor_id"] == cid]
         c_econ = compute_deduplicated_contingencies(c_finds)
         c_doc_pct = _safe_pct(sum(1 for r in c_prs if r["doc_status"] == "CONFORME"), len(c_prs))
-        c_lab_pct = _safe_pct(sum(1 for e in c_evals if e["result"] == "CONFORME"), len(c_evals))
+        c_lab_comp = _compute_payroll_concepts_compliance(db, c_pids, c_finds)
+        c_lab_pct = c_lab_comp["cumplimiento_laboral"]
         contractor_ranking.append({
             "contractor_id": cid,
             "contractor_name": c_periods[0]["contractor_name"],
@@ -311,22 +430,10 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
     for pcode, pids in sorted(by_month.items()):
         mph = ",".join("?" for _ in pids)
         m_prs = db.fetch_all(f"SELECT * FROM period_requirements WHERE period_id IN ({mph}) AND is_applicable = 1", tuple(pids))
-        m_evs_econ = db.fetch_all(
-            f"""SELECT ve.result
-                FROM validation_evaluations ve
-                JOIN validation_criteria vc ON vc.id = ve.criterion_id
-                WHERE ve.period_id IN ({mph}) AND vc.validation_type = 'NOMINA_ECONOMICA'
-                  AND ve.result IN ('CONFORME','NO_CONFORME')""",
-            tuple(pids),
-        )
-        m_evs = m_evs_econ if m_evs_econ else db.fetch_all(
-            f"SELECT result FROM validation_evaluations WHERE period_id IN ({mph}) AND result IN ('CONFORME','NO_CONFORME')",
-            tuple(pids),
-        )
         m_finds = db.fetch_all(f"SELECT * FROM findings WHERE period_id IN ({mph})", tuple(pids))
         m_econ = compute_deduplicated_contingencies(m_finds)
         m_doc = _safe_pct(sum(1 for r in m_prs if r["doc_status"] == "CONFORME"), len(m_prs))
-        m_lab = _safe_pct(sum(1 for e in m_evs if e["result"] == "CONFORME"), len(m_evs))
+        m_lab = _compute_payroll_concepts_compliance(db, pids, m_finds)["cumplimiento_laboral"]
         monthly_evolution.append({
             "period_code": pcode,
             "cumplimiento_documental": m_doc["value"] or 0.0,
@@ -395,35 +502,8 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
         })
     risk_matrix_5x5 = build_risk_matrix_5x5(findings)
 
-    # 8. Matrix of the 30 Economic Payroll Concepts (ECON-01..ECON-30)
-    econ_by_code: dict[str, list[dict[str, Any]]] = {}
-    for ev in econ_evals:
-        econ_by_code.setdefault(ev["criterion_code"], []).append(ev)
-    economic_concepts_matrix = []
-    for ec in ECONOMIC_CONCEPTS_30:
-        evs = econ_by_code.get(ec["code"], [])
-        c_conf = sum(1 for e in evs if e["result"] == "CONFORME")
-        c_nc = sum(1 for e in evs if e["result"] == "NO_CONFORME")
-        c_na = sum(1 for e in evs if e["result"] == "NO_APLICABLE")
-        c_exig = c_conf + c_nc
-        pct = _safe_pct(c_conf, c_exig)
-        diff_tot = sum((dec(e.get("economic_difference")) for e in evs), Decimal("0.00"))
-        economic_concepts_matrix.append({
-            "seq": ec["seq"],
-            "code": ec["code"],
-            "name": ec["name"],
-            "excel_name": ec["excel_name"],
-            "nature": ec["nature"],
-            "kpi_flag": ec["kpi_flag"],
-            "req": ec["req"],
-            "exigible_count": c_exig,
-            "conform_count": c_conf,
-            "non_conform_count": c_nc,
-            "na_count": c_na,
-            "compliance_pct": pct["value"],
-            "compliance_display": pct["display"],
-            "economic_difference": money_str(diff_tot),
-        })
+    # 8. Matrix of the 27 Economic Payroll Concepts (Worker × 27 concepts, excluding insurance policies)
+    economic_concepts_matrix = payroll_comp["matrix"]
 
     # 9. Historical Risk Summary by Company (multi-company dot/line chart across all months)
     hist_filters = {k: v for k, v in filters.items() if k not in ("period_code", "period_id")}
@@ -503,11 +583,13 @@ def compute_dashboard_kpis(db: Database, filters: dict[str, Any]) -> dict[str, A
             "reqs_observed": reqs_observed,
             "reqs_conform": reqs_conform,
             "reqs_not_applicable": len(na_prs),
-            "econ_concepts_total": len(target_evals),
-            "econ_concepts_applicable": len(app_evals),
-            "econ_concepts_conform": len(conform_evals),
-            "econ_concepts_non_conform": econ_non_conform,
-            "econ_concepts_na": econ_na,
+            "econ_concepts_total": payroll_comp["total_audited"],
+            "econ_concepts_applicable": payroll_comp["total_audited"],
+            "econ_concepts_conform": payroll_comp["conform"],
+            "econ_concepts_non_conform": payroll_comp["observed"],
+            "econ_concepts_na": 0,
+            "econ_concepts_base_count": payroll_comp["concepts_count"],
+            "econ_worker_period_slots": payroll_comp["worker_period_slots"],
             "avance_documental": avance_doc,
             "cumplimiento_documental": cump_doc,
             "cumplimiento_laboral": cump_lab,
@@ -679,7 +761,9 @@ def compute_economic_concepts_compliance(
                 "conform": g["econ_concepts_conform"],
                 "applicable": g["econ_concepts_applicable"],
                 "non_conform": g["econ_concepts_non_conform"],
-                "na": g["econ_concepts_na"],
+                "na": 0,
+                "concepts_count": g.get("econ_concepts_base_count", len(ECONOMIC_CONCEPTS_PAYROLL)),
+                "worker_period_slots": g.get("econ_worker_period_slots", 0),
                 "total_difference": money_str(tot_diff),
             },
             "concepts": concepts,
@@ -703,64 +787,55 @@ def compute_economic_concepts_compliance(
             WHERE wp.period_id IN ({ph}) AND wp.worker_id = ?""",
         (*period_ids, worker_id),
     )
-    by_econ: dict[str, list[dict[str, Any]]] = {}
+    finding_rows = db.fetch_all(
+        f"""SELECT f.*, sp.period_code
+            FROM findings f
+            JOIN supervision_periods sp ON sp.id = f.period_id
+            WHERE f.period_id IN ({ph}) AND f.worker_id = ?""",
+        (*period_ids, worker_id),
+    )
+    by_econ_wp: dict[str, list[dict[str, Any]]] = {}
     for wp in wp_rows:
         cname = str(wp.get("concept_name") or "").strip().lower()
         ec_meta = ECONOMIC_CONCEPT_BY_NAME.get(cname)
-        if not ec_meta:
-            cc = str(wp.get("concept_code") or "").upper()
-            for citem in ECONOMIC_CONCEPTS_30:
-                norm_cc = "".join(ch if ch.isalnum() else "_" for ch in citem["excel_name"].upper()).strip("_")[:24]
-                if cc == norm_cc:
-                    ec_meta = citem
-                    break
         if ec_meta:
-            by_econ.setdefault(ec_meta["code"], []).append(wp)
+            by_econ_wp.setdefault(ec_meta["code"], []).append(wp)
+
+    by_econ_open_f: dict[str, list[dict[str, Any]]] = {}
+    for fi in finding_rows:
+        if fi.get("status") == "CERRADO":
+            continue
+        cname = str(fi.get("labor_concept") or "").strip().lower()
+        ec_meta = ECONOMIC_CONCEPT_BY_NAME.get(cname)
+        if ec_meta:
+            by_econ_open_f.setdefault(ec_meta["code"], []).append(fi)
+
+    w_slots_row = db.fetch_one(
+        f"SELECT COUNT(*) AS cnt FROM payroll_records WHERE period_id IN ({ph}) AND worker_id = ?",
+        (*period_ids, worker_id),
+    )
+    w_slots = int(w_slots_row["cnt"] or 0) or len(period_ids)
 
     concepts_out: list[dict[str, Any]] = []
     tot_conf = 0
     tot_nc = 0
-    tot_na = 0
     tot_diff = Decimal("0.00")
 
-    for ec in ECONOMIC_CONCEPTS_30:
-        rows_c = by_econ.get(ec["code"], [])
-        if not rows_c:
-            tot_na += 1
-            concepts_out.append({
-                "seq": ec["seq"],
-                "code": ec["code"],
-                "name": ec["name"],
-                "excel_name": ec["excel_name"],
-                "nature": ec["nature"],
-                "kpi_flag": ec["kpi_flag"],
-                "req": ec["req"],
-                "exigible_count": 0,
-                "conform_count": 0,
-                "non_conform_count": 0,
-                "na_count": 1,
-                "status": "NO_APLICABLE",
-                "compliance_pct": None,
-                "compliance_display": "NA",
-                "declared_amount": "0.00",
-                "recalculated_amount": "0.00",
-                "economic_difference": "0.00",
-                "observation": "Sin movimiento en el periodo evaluado.",
-            })
-            continue
-
-        c_conf = sum(1 for r in rows_c if r["result"] == "CONFORME")
-        c_nc = sum(1 for r in rows_c if r["result"] != "CONFORME")
-        c_exig = c_conf + c_nc
-        decl_sum = sum((dec(r["declared_amount"]) for r in rows_c), Decimal("0.00"))
-        recalc_sum = sum((dec(r["recalculated_amount"]) for r in rows_c), Decimal("0.00"))
-        diff_sum = sum((abs(dec(r["calc_difference"])) for r in rows_c if r["result"] != "CONFORME"), Decimal("0.00"))
+    for ec in ECONOMIC_CONCEPTS_PAYROLL:
+        rows_wp = by_econ_wp.get(ec["code"], [])
+        open_fs = by_econ_open_f.get(ec["code"], [])
+        c_nc = len({(f["period_id"], f["worker_id"]) for f in open_fs})
+        c_conf = max(0, w_slots - c_nc)
         tot_conf += c_conf
         tot_nc += c_nc
-        tot_diff += diff_sum
-        pct = _safe_pct(c_conf, c_exig)
+
+        decl_sum = sum((dec(r["declared_amount"]) for r in rows_wp), Decimal("0.00"))
+        recalc_sum = sum((dec(r["recalculated_amount"]) for r in rows_wp), Decimal("0.00"))
+        pend_sum = sum((dec(f["contingency_pending"]) for f in open_fs), Decimal("0.00"))
+        tot_diff += pend_sum
+        pct = _safe_pct(c_conf, w_slots)
         st_lbl = "CONFORME" if c_nc == 0 else "NO_CONFORME"
-        obs_msgs = [str(r.get("observation") or "") for r in rows_c if r["result"] != "CONFORME"]
+        first_f = open_fs[0] if open_fs else None
         concepts_out.append({
             "seq": ec["seq"],
             "code": ec["code"],
@@ -769,7 +844,8 @@ def compute_economic_concepts_compliance(
             "nature": ec["nature"],
             "kpi_flag": ec["kpi_flag"],
             "req": ec["req"],
-            "exigible_count": c_exig,
+            "evaluated_count": w_slots,
+            "exigible_count": w_slots,
             "conform_count": c_conf,
             "non_conform_count": c_nc,
             "na_count": 0,
@@ -778,21 +854,25 @@ def compute_economic_concepts_compliance(
             "compliance_display": pct["display"],
             "declared_amount": money_str(decl_sum),
             "recalculated_amount": money_str(recalc_sum),
-            "economic_difference": money_str(diff_sum),
-            "observation": obs_msgs[0] if obs_msgs else f"Conforme ({c_conf}/{c_exig} evaluación(es)).",
+            "economic_difference": money_str(pend_sum),
+            "sample_finding_id": first_f["id"] if first_f else None,
+            "sample_finding_code": first_f["code"] if first_f else None,
+            "observation": first_f["description"] if first_f else "Conforme sin observaciones abiertas.",
         })
 
-    tot_exig = tot_conf + tot_nc
+    tot_audited = w_slots * len(ECONOMIC_CONCEPTS_PAYROLL)
     return {
         "mode": "worker",
         "worker": worker_row,
         "workers": workers,
         "summary": {
-            "cumplimiento_laboral": _safe_pct(tot_conf, tot_exig),
+            "cumplimiento_laboral": _safe_pct(tot_conf, tot_audited),
             "conform": tot_conf,
-            "applicable": tot_exig,
+            "applicable": tot_audited,
             "non_conform": tot_nc,
-            "na": tot_na,
+            "na": 0,
+            "concepts_count": len(ECONOMIC_CONCEPTS_PAYROLL),
+            "worker_period_slots": w_slots,
             "total_difference": money_str(tot_diff),
         },
         "concepts": concepts_out,

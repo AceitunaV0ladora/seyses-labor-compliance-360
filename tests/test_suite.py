@@ -298,25 +298,27 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
 
         fresp = await self.client.get("/api/findings", headers=hdrs)
         fdata = await fresp.json()
-        self.assertEqual(len(fdata["findings"]), 116)
+        self.assertEqual(len(fdata["findings"]), 27)
 
-        # Verify exact economic reconciliation & 30-concept labor compliance against Enero-Abril 2027 Excel
+        # Verify exact economic reconciliation & 27-concept Worker x Concept labor compliance
         dash_all = await (await self.client.get("/api/dashboards/executive", headers=hdrs)).json()
-        self.assertEqual(dash_all["economic"]["contingency_confirmed"], "12718.93")
-        self.assertEqual(dash_all["economic"]["contingency_regularized"], "1540.39")
-        self.assertEqual(dash_all["economic"]["contingency_pending"], "11178.54")
-        self.assertEqual(len(dash_all["charts"]["economic_concepts_matrix"]), 30)
-        self.assertEqual(dash_all["general"]["econ_concepts_applicable"], 252)
-        self.assertEqual(dash_all["general"]["econ_concepts_conform"], 180)
-        self.assertEqual(dash_all["general"]["cumplimiento_laboral"]["display"], "71.4%")
+        self.assertEqual(dash_all["economic"]["contingency_confirmed"], "6796.00")
+        self.assertEqual(dash_all["economic"]["contingency_regularized"], "1093.00")
+        self.assertEqual(dash_all["economic"]["contingency_pending"], "5703.00")
+        self.assertEqual(len(dash_all["charts"]["economic_concepts_matrix"]), 27)
+        self.assertEqual(dash_all["general"]["econ_concepts_applicable"], 1620)
+        self.assertEqual(dash_all["general"]["econ_concepts_conform"], 1598)
+        self.assertEqual(dash_all["general"]["econ_concepts_non_conform"], 22)
+        self.assertEqual(dash_all["general"]["cumplimiento_laboral"]["display"], "98.6%")
 
         dash_apr = await (await self.client.get("/api/dashboards/executive?period_code=2027-04", headers=hdrs)).json()
-        self.assertEqual(dash_apr["economic"]["contingency_confirmed"], "9895.43")
-        self.assertEqual(dash_apr["economic"]["contingency_regularized"], "1366.89")
-        self.assertEqual(dash_apr["economic"]["contingency_pending"], "8528.54")
-        self.assertEqual(dash_apr["general"]["econ_concepts_applicable"], 63)
-        self.assertEqual(dash_apr["general"]["econ_concepts_conform"], 38)
-        self.assertEqual(dash_apr["general"]["cumplimiento_laboral"]["display"], "60.3%")
+        self.assertEqual(dash_apr["economic"]["contingency_confirmed"], "3485.00")
+        self.assertEqual(dash_apr["economic"]["contingency_regularized"], "724.50")
+        self.assertEqual(dash_apr["economic"]["contingency_pending"], "2760.50")
+        self.assertEqual(dash_apr["general"]["econ_concepts_applicable"], 405)
+        self.assertEqual(dash_apr["general"]["econ_concepts_conform"], 397)
+        self.assertEqual(dash_apr["general"]["econ_concepts_non_conform"], 8)
+        self.assertEqual(dash_apr["general"]["cumplimiento_laboral"]["display"], "98.0%")
 
         # Verify audit log hash-chain integrity
         self.assertTrue(verify_audit_chain(self.db)["valid"])
@@ -515,10 +517,10 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
         # 2) Build a modified workbook in memory with BOTH updates AND new records
         wb = openpyxl.load_workbook(AUDIT_EXCEL_PATH, data_only=True)
 
-        # (a) Update A01 salary in latest month (2027-03) from 2400 -> 2750
+        # (a) Update A01 salary in latest month (2027-04) from 2400 -> 2750
         ws_b = wb["Bases (contratista)"]
         for r in range(1, ws_b.max_row + 1):
-            if ws_b.cell(r, 1).value == "A01" and ws_b.cell(r, 23).value == "2027-03":
+            if ws_b.cell(r, 1).value == "A01" and ws_b.cell(r, 23).value == "2027-04":
                 ws_b.cell(r, 5).value = 2750
                 break
         # Append a NEW company 'Delta' and NEW worker 'D01' in 2027-03
@@ -535,11 +537,11 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
                 break
         ws_d.append(["Delta", "Boleta", "Observado", "2027-03"])
 
-        # (c) Update existing finding 2027-01-B05-21 to Regularizado (30.00) + add NEW finding for Delta D01
+        # (c) Update existing finding 2027-01-B05-21 to Regularizado (180.00) + add NEW finding for Delta D01
         ws_g = wb["Gestion"]
         for r in range(1, ws_g.max_row + 1):
             if ws_g.cell(r, 1).value == "2027-01-B05-21":
-                ws_g.cell(r, 5).value = 30.0  # Regularizado
+                ws_g.cell(r, 5).value = 180.0  # Regularizado
                 ws_g.cell(r, 10).value = 0.0  # Saldo confirmado
                 ws_g.cell(r, 16).value = "Regularizado"  # Estado técnico
                 ws_g.cell(r, 18).value = "Cerrado"  # Riesgo vigente
@@ -586,10 +588,10 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(self.db.fetch_one("SELECT id FROM workers WHERE dni = 'D01'"))
         self.assertIsNotNone(self.db.fetch_one("SELECT id FROM findings WHERE code = '2027-03-D01-4'"))
 
-        # Verify 2027-01-B05-21 is now CERRADO with regularized_amount 30.00
+        # Verify 2027-01-B05-21 is now CERRADO with regularized_amount 180.00
         f_b05 = self.db.fetch_one("SELECT status, regularized_amount, contingency_pending FROM findings WHERE code = '2027-01-B05-21'")
         self.assertEqual(f_b05["status"], "CERRADO")
-        self.assertEqual(f_b05["regularized_amount"], "30.00")
+        self.assertEqual(f_b05["regularized_amount"], "180.00")
         self.assertEqual(f_b05["contingency_pending"], "0.00")
 
         # 3) Multi-tenant + anti-self-approval RBAC on CONTRACTOR_ADMIN upload:
@@ -601,18 +603,18 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
         wb2 = openpyxl.load_workbook(AUDIT_EXCEL_PATH, data_only=True)
         ws_b2 = wb2["Bases (contratista)"]
         for r in range(1, ws_b2.max_row + 1):
-            if ws_b2.cell(r, 1).value == "A02" and ws_b2.cell(r, 23).value == "2027-03":
+            if ws_b2.cell(r, 1).value == "A02" and ws_b2.cell(r, 23).value == "2027-04":
                 ws_b2.cell(r, 5).value = 1950
-            if ws_b2.cell(r, 1).value == "B02" and ws_b2.cell(r, 23).value == "2027-03":
+            if ws_b2.cell(r, 1).value == "B02" and ws_b2.cell(r, 23).value == "2027-04":
                 ws_b2.cell(r, 5).value = 9999  # Must be IGNORED for Alfa!
         ws_d2 = wb2["Documentos"]
         for r in range(1, ws_d2.max_row + 1):
             if ws_d2.cell(r, 1).value == "Alfa" and ws_d2.cell(r, 2).value == "Boleta" and ws_d2.cell(r, 4).value == "2027-03":
                 ws_d2.cell(r, 3).value = "Conforme"  # Self-approval MUST BE IGNORED!
         ws_g2 = wb2["Gestion"]
-        alfa_f_before = self.db.fetch_one("SELECT code, status, regularized_amount FROM findings WHERE code = '2027-02-A01-4'")
+        alfa_f_before = self.db.fetch_one("SELECT code, status, regularized_amount FROM findings WHERE code = '2027-03-A01-4'")
         for r in range(1, ws_g2.max_row + 1):
-            if ws_g2.cell(r, 1).value == "2027-02-A01-4":
+            if ws_g2.cell(r, 1).value == "2027-03-A01-4":
                 ws_g2.cell(r, 5).value = 999.0  # Self-regularization MUST BE IGNORED!
                 ws_g2.cell(r, 16).value = "Regularizado"
                 ws_g2.cell(r, 18).value = "Cerrado"
@@ -646,7 +648,7 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pr_a_mar["doc_status"], "OBSERVADO")
         # Self-closing of Finding BLOCKED
         if alfa_f_before:
-            alfa_f_after = self.db.fetch_one("SELECT status, regularized_amount FROM findings WHERE code = '2027-02-A01-4'")
+            alfa_f_after = self.db.fetch_one("SELECT status, regularized_amount FROM findings WHERE code = '2027-03-A01-4'")
             self.assertEqual(alfa_f_after["status"], alfa_f_before["status"])
             self.assertEqual(alfa_f_after["regularized_amount"], alfa_f_before["regularized_amount"])
 
@@ -736,7 +738,7 @@ class FullPlatformE2ETests(unittest.IsolatedAsyncioTestCase):
         ws_bases = wb["Bases (contratista)"]
         edited = False
         for r in range(1, ws_bases.max_row + 1):
-            if ws_bases.cell(r, 1).value == "G01" and ws_bases.cell(r, 23).value == "2027-03":
+            if ws_bases.cell(r, 1).value == "G01" and ws_bases.cell(r, 23).value == "2027-04":
                 ws_bases.cell(r, 5).value = 2880
                 edited = True
         self.assertTrue(edited)

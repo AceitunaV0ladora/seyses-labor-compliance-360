@@ -150,8 +150,8 @@ const ViewsAdmin = {
     container.innerHTML = `
       <div class="page-header">
         <div>
-          <h2>Cumplimiento Laboral — 30 Conceptos Económicos de Nómina</h2>
-          <p>Fórmula oficial: <strong>Conceptos económicos conformes / Conceptos económicos exigibles × 100</strong>${isWorkerMode ? ` · Trabajador: <strong>${esc(lcRes.worker.full_name)}</strong> (${esc(lcRes.worker.contractor_name)})` : ""}</p>
+          <h2>Cumplimiento Laboral — 27 Conceptos Económicos de Nómina</h2>
+          <p>Fórmula oficial: <strong>Evaluaciones conformes / (${sum.worker_period_slots || 0} trab. × ${sum.concepts_count || 27} conceptos) × 100</strong>${isWorkerMode ? ` · Trabajador: <strong>${esc(lcRes.worker.full_name)}</strong> (${esc(lcRes.worker.contractor_name)})` : ""} · Pólizas (SCTR y Vida Ley) auditadas aparte en REQ-02/REQ-03</p>
         </div>
         <div class="actions-row">
           <select id="lc-worker-filter" style="padding:7px 10px;border:1px solid var(--border-strong);border-radius:3px;background:var(--surface);color:var(--text);font-size:12.5px;min-width:240px;">
@@ -170,34 +170,34 @@ const ViewsAdmin = {
           <div class="kpi-sub">${isWorkerMode ? "Individual del trabajador" : "Consolidado del filtro actual"}</div>
         </div>
         <div class="kpi-card green">
-          <div class="kpi-label">Conceptos Conformes</div>
+          <div class="kpi-label">Evaluaciones Conformes</div>
           <div class="kpi-value">${sum.conform} / ${sum.applicable}</div>
-          <div class="kpi-sub">Sobre conceptos económicos exigibles</div>
+          <div class="kpi-sub">${sum.worker_period_slots || 0} trab. × ${sum.concepts_count || 27} conceptos</div>
         </div>
         <div class="kpi-card red">
-          <div class="kpi-label">Conceptos Observados</div>
+          <div class="kpi-label">Evaluaciones Observadas</div>
           <div class="kpi-value">${sum.non_conform}</div>
-          <div class="kpi-sub">Con diferencia o hallazgo en nómina</div>
+          <div class="kpi-sub">Con hallazgo abierto en nómina</div>
         </div>
         <div class="kpi-card amber">
-          <div class="kpi-label">Diferencia Económica</div>
+          <div class="kpi-label">Saldo Pendiente</div>
           <div class="kpi-value">${fmtPEN(sum.total_difference)}</div>
-          <div class="kpi-sub">No aplicables (NA): ${sum.na}</div>
+          <div class="kpi-sub">Contingencia pendiente deduplicada</div>
         </div>
       </div>
 
       ${isSeyses ? `
         <div class="demo-strip">
-          <button class="demo-chip ${activeTab === "econ30_eval" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30_eval', worker_id:'${esc(selectedWorkerId)}'})">Evaluación 30 Conceptos Económicos (En vivo)</button>
-          <button class="demo-chip ${activeTab === "econ30_cat" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30_cat', worker_id:'${esc(selectedWorkerId)}'})">Catálogo 30 Conceptos (${econCatalog.length})</button>
-          <button class="demo-chip ${activeTab === "doc" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'doc', worker_id:'${esc(selectedWorkerId)}'})">Controles Documentales y Cruces (${docCatalog.length})</button>
+          <button class="demo-chip ${activeTab === "econ30_eval" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30_eval', worker_id:'${esc(selectedWorkerId)}'})">Evaluación 27 Conceptos Económicos (En vivo)</button>
+          <button class="demo-chip ${activeTab === "econ30_cat" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'econ30_cat', worker_id:'${esc(selectedWorkerId)}'})">Catálogo 27 Conceptos (${econCatalog.length})</button>
+          <button class="demo-chip ${activeTab === "doc" ? "active" : ""}" onclick="App.navigate('validation_matrix', {tab:'doc', worker_id:'${esc(selectedWorkerId)}'})">Controles Documentales y Pólizas (${docCatalog.length})</button>
         </div>
       ` : ""}
 
       ${activeTab === "econ30_eval" || !isSeyses ? `
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">${isWorkerMode ? `Detalle de los 30 Conceptos Económicos — ${esc(lcRes.worker.full_name)}` : "Evaluación Consolidada — 30 Conceptos Económicos de Nómina"}</h3>
+            <h3 class="card-title">${isWorkerMode ? `Detalle de los 27 Conceptos Económicos — ${esc(lcRes.worker.full_name)}` : "Evaluación Consolidada — 27 Conceptos Económicos de Nómina"}</h3>
             <span class="badge badge-blue">${esc(sum.cumplimiento_laboral.display)} (${sum.conform}/${sum.applicable})</span>
           </div>
           <div class="table-wrap">
@@ -207,12 +207,14 @@ const ViewsAdmin = {
                   <tr>
                     <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th><th>Req.</th>
                     <th class="text-right">Declarado</th><th class="text-right">Recalculado</th>
-                    <th class="text-right">Diferencia</th><th>Estado</th><th>Observación</th>
+                    <th class="text-right">Pendiente</th><th>Estado</th><th>Observación</th>
                   </tr>
                 </thead>
                 <tbody>
-                  ${concepts.map(c => `
-                    <tr>
+                  ${concepts.map(c => {
+                    const clk = c.sample_finding_id ? `style="cursor:pointer;" title="Clic para abrir hallazgo ${esc(c.sample_finding_code || "")}" onclick="ViewsAudit.openFindingDetailDrawer('${c.sample_finding_id}')"` : "";
+                    return `
+                    <tr ${clk}>
                       <td class="mono"><strong>${c.seq}</strong></td>
                       <td><strong>${esc(c.name)}</strong></td>
                       <td><span class="badge badge-gray">${esc(c.nature)}</span></td>
@@ -222,34 +224,32 @@ const ViewsAdmin = {
                       <td class="text-right mono" style="color:${Number(c.economic_difference) > 0 ? "var(--red)" : "inherit"};"><strong>${fmtPEN(c.economic_difference)}</strong></td>
                       <td>${badgeStatus(c.status)}</td>
                       <td style="font-size:11.5px;max-width:260px;">${esc(c.observation || "—")}</td>
-                    </tr>`).join("")}
+                    </tr>`;
+                  }).join("")}
                 </tbody>
               ` : `
                 <thead>
                   <tr>
-                    <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th><th>KPI</th>
-                    <th class="text-right">Exigibles</th><th class="text-right">Conformes</th>
-                    <th class="text-right">Observados</th><th class="text-right">NA</th>
-                    <th class="text-right">% Cumplim.</th><th class="text-right">Diferencia (PEN)</th>
+                    <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th>
+                    <th class="text-right">Evaluados (Trab.)</th><th class="text-right">Conformes</th>
+                    <th class="text-right">Observados</th><th class="text-right">% Cumplim.</th>
+                    <th class="text-right">Pendiente (PEN)</th>
                   </tr>
                 </thead>
                 <tbody>
                   ${concepts.map(ec => {
-                    const pctBadge = ec.exigible_count === 0
-                      ? `<span class="badge badge-gray">NA</span>`
-                      : (ec.non_conform_count === 0
-                          ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
-                          : `<span class="badge ${ec.compliance_pct >= 60 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`);
+                    const pctBadge = ec.non_conform_count === 0
+                      ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
+                      : `<span class="badge ${ec.compliance_pct >= 80 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`;
+                    const clk = ec.sample_finding_id ? `style="cursor:pointer;" title="Clic para abrir hallazgo ${esc(ec.sample_finding_code || "")}" onclick="ViewsAudit.openFindingDetailDrawer('${ec.sample_finding_id}')"` : "";
                     return `
-                      <tr>
+                      <tr ${clk}>
                         <td class="mono"><strong>${ec.seq}</strong></td>
                         <td><strong>${esc(ec.name)}</strong> <span class="mono muted" style="font-size:10.5px;">(${esc(ec.req)})</span></td>
                         <td><span class="badge badge-gray">${esc(ec.nature)}</span></td>
-                        <td class="mono">${esc(ec.kpi_flag)}</td>
-                        <td class="text-right mono">${ec.exigible_count}</td>
+                        <td class="text-right mono">${ec.evaluated_count}</td>
                         <td class="text-right mono" style="color:var(--green);"><strong>${ec.conform_count}</strong></td>
                         <td class="text-right mono" style="color:${ec.non_conform_count > 0 ? "var(--red)" : "inherit"};"><strong>${ec.non_conform_count}</strong></td>
-                        <td class="text-right mono muted">${ec.na_count}</td>
                         <td class="text-right">${pctBadge}</td>
                         <td class="text-right mono">${Number(ec.economic_difference) > 0 ? `<strong>${fmtPEN(ec.economic_difference)}</strong>` : fmtPEN(0)}</td>
                       </tr>`;

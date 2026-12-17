@@ -181,12 +181,21 @@ const ViewsAudit = {
     const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
     const isContractor = ["CONTRACTOR_ADMIN", "CONTRACTOR_USER"].includes(App.user.role);
     const activeDemo = f.demo_tag || "";
+    const activeFilters = [];
+    if (f.requirement_code) activeFilters.push(`Requisito: ${f.requirement_code}`);
+    if (f.criticality) activeFilters.push(`Criticidad: ${f.criticality === "MEDIO" ? "MODERADO" : f.criticality}`);
+    if (f.only_open === "1") activeFilters.push("Solo abiertos");
+    const activeFilterBanner = activeFilters.length ? `
+      <div class="alert-banner alert-info" style="justify-content:space-between;flex-wrap:wrap;">
+        <span>Filtro activo desde el Dashboard: <strong>${esc(activeFilters.join(" · "))}</strong></span>
+        <button class="btn btn-outline btn-sm" onclick="App.navigate('findings', {})">Quitar filtro y ver todos</button>
+      </div>` : "";
 
     container.innerHTML = `
       <div class="page-header">
         <div>
           <h2>Módulo de Observaciones y Hallazgos (${res.findings.length})</h2>
-          <p>Gestión de hallazgos documentales, técnicos y económicos · Contingencia pendiente deduplicada: <strong>${fmtPEN(res.contingencies.contingency_pending)}</strong></p>
+          <p>Haz clic en cualquier fila para ver el detalle completo · Confirmada: <strong>${fmtPEN(res.contingencies.contingency_confirmed)}</strong> · Regularizado: <strong style="color:var(--green);">${fmtPEN(res.contingencies.contingency_regularized)}</strong> · Pendiente: <strong style="color:var(--red);">${fmtPEN(res.contingencies.contingency_pending)}</strong></p>
         </div>
         <div class="actions-row">
           <button class="btn btn-outline" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología Riesgo (P × I)</button>
@@ -195,12 +204,13 @@ const ViewsAudit = {
         </div>
       </div>
 
+      ${activeFilterBanner}
+
       <div class="demo-strip">
         ${[
           ["", "Todos los Hallazgos"],
           ["INGRESO", "Ingresos Pendientes"],
           ["DESCUENTO", "Descuentos Excesivos (AFP/ONP)"],
-          ["DIFERENCIA_INVERSA", "Diferencias Inversas"],
           ["REGULARIZADO", "Regularizados / Cerrados"],
         ].map(([tag, label]) => `<button class="demo-chip ${activeDemo === tag ? "active" : ""}" onclick="App.navigate('findings', ${tag ? `{demo_tag:'${tag}'}` : "{}"})">${label}</button>`).join("")}
       </div>
@@ -210,44 +220,48 @@ const ViewsAudit = {
           <table>
             <thead>
               <tr>
-                <th>Código / Demo</th><th>Contratista / Periodo</th><th>Req.</th><th>Trabajador</th>
-                <th>Tipo y Descripción</th><th>Riesgo (P × I)</th><th class="text-right">Diferencia</th>
-                <th class="text-right">Cont. Pendiente</th><th>Límite</th><th>Estado</th><th>Acciones</th>
+                <th>Código</th><th>Contratista / Periodo</th><th>Req.</th><th>Trabajador</th>
+                <th>Concepto y Descripción</th><th>Riesgo (P × I)</th>
+                <th class="text-right">Confirmada</th><th class="text-right">Regularizado</th>
+                <th class="text-right">Pendiente</th><th>Límite</th><th>Estado</th><th>Acciones</th>
               </tr>
             </thead>
             <tbody>
-              ${res.findings.map(fi => {
+              ${res.findings.length ? res.findings.map(fi => {
                 const pVal = fi.probability || 2;
                 const iVal = fi.impact || 2;
                 const scVal = fi.risk_score || (pVal * iVal);
+                const regNum = Number(fi.regularized_amount || 0);
+                const pendNum = Number(fi.contingency_pending || 0);
+                const rowTip = `${fi.code} — ${CRITICALITY_HELP[fi.criticality] || ""} (Clic para ver detalle completo)`;
                 return `
-                <tr>
+                <tr style="cursor:pointer;" title="${esc(rowTip)}" onclick="ViewsAudit.openFindingDetailDrawer('${fi.id}')">
                   <td class="mono">
                     <strong>${esc(fi.code)}</strong>
-                    ${fi.demo_tag ? `<div><span class="badge badge-navy" style="font-size:10px;">${esc(fi.demo_tag)}</span></div>` : ""}
                     ${fi.is_recidivist ? `<div><span class="badge badge-red" style="font-size:10px;">REINCIDENCIA</span></div>` : ""}
                   </td>
                   <td><strong>${esc(fi.contractor_name)}</strong><br><span class="muted">${esc(fi.period_code)}</span></td>
                   <td class="mono"><strong>${esc(fi.requirement_code)}</strong></td>
-                  <td>${fi.worker_name ? `<a href="#" onclick="ViewsAdmin.openWorkerDossier('${fi.worker_id}');return false;">${esc(fi.worker_name)}</a><br><span class="muted mono">${esc(fi.worker_dni || "")}</span>` : '<span class="muted">General</span>'}</td>
-                  <td style="max-width:300px;">
-                    <strong>${esc(fi.labor_concept)}</strong> <span class="muted" style="font-size:11px;">(${esc(fi.finding_type)})</span>
+                  <td onclick="event.stopPropagation();">${fi.worker_name ? `<a href="#" onclick="ViewsAdmin.openWorkerDossier('${fi.worker_id}');return false;">${esc(fi.worker_name)}</a><br><span class="muted mono">${esc(fi.worker_dni || "")}</span>` : '<span class="muted">General</span>'}</td>
+                  <td style="max-width:290px;">
+                    <strong>${esc(fi.labor_concept)}</strong>
                     <div style="font-size:12px;">${esc(fi.description)}</div>
                     <div class="muted" style="font-size:11px;">Base: ${esc(fi.legal_basis)}</div>
-                    ${fi.supervision_action ? `<div style="font-size:11px;color:var(--seyses-marine);margin-top:2px;"><strong>Acción:</strong> ${esc(fi.supervision_action)}</div>` : ""}
                   </td>
                   <td>
                     ${badgeCriticality(fi.criticality)}
                     <div class="mono muted" style="font-size:11px;margin-top:3px;">P=${pVal} × I=${iVal} = <strong>${scVal}</strong></div>
                   </td>
-                  <td class="text-right mono">${fmtPEN(fi.difference_amount)}</td>
-                  <td class="text-right mono"><strong>${fmtPEN(fi.contingency_pending)}</strong></td>
+                  <td class="text-right mono">${fmtPEN(fi.contingency_confirmed)}</td>
+                  <td class="text-right mono" style="color:${regNum > 0 ? "var(--green)" : "inherit"};">${regNum > 0 ? `<strong>${fmtPEN(regNum)}</strong>` : fmtPEN(0)}</td>
+                  <td class="text-right mono" style="color:${pendNum > 0 ? "var(--red)" : "var(--green)"};"><strong>${fmtPEN(pendNum)}</strong></td>
                   <td>${fmtDatePE(fi.remediation_due_date)}</td>
                   <td>${badgeStatus(fi.status)}</td>
-                  <td>
+                  <td onclick="event.stopPropagation();">
                     <div class="actions-row">
+                      <button class="btn btn-outline btn-sm" onclick="ViewsAudit.openFindingDetailDrawer('${fi.id}')" title="Ver ficha completa del hallazgo">Detalle</button>
                       ${isSeyses && fi.status !== "CERRADO" ? `
-                        <button class="btn btn-outline btn-sm" onclick="ViewsAudit.sendFindingEmailAlert('${fi.id}', '${esc(fi.code)}')" title="Enviar alerta por correo según criticidad (Bajo/Moderado: Contratista CC Statkraft · Alto/Crítico: Alerta directa Statkraft)">✉ Alerta</button>
+                        <button class="btn btn-outline btn-sm" onclick="ViewsAudit.sendFindingEmailAlert('${fi.id}', '${esc(fi.code)}')" title="Enviar alerta por correo según criticidad">✉ Alerta</button>
                         <button class="btn btn-outline btn-sm" onclick="ViewsAudit.openEvaluateRiskModal('${fi.id}', '${esc(fi.code)}', ${pVal}, ${iVal})">P×I</button>
                         <button class="btn btn-outline btn-sm" onclick="ViewsAudit.quickUpdateFinding('${fi.id}', 'NOTIFICADO')">Notificar</button>
                         <button class="btn btn-teal btn-sm" onclick="ViewsAudit.quickUpdateFinding('${fi.id}', 'CERRADO')">Cerrar</button>
@@ -258,12 +272,74 @@ const ViewsAudit = {
                     </div>
                   </td>
                 </tr>`;
-              }).join("")}
+              }).join("") : `<tr><td colspan="12" class="muted" style="text-align:center;padding:20px;">No se registran hallazgos para el filtro seleccionado.</td></tr>`}
             </tbody>
           </table>
         </div>
       </div>
     `;
+  },
+
+  async openFindingDetailDrawer(findingId) {
+    if (!findingId) return;
+    try {
+      const res = await API.get("/api/findings", { finding_id: findingId });
+      const fi = (res.findings || [])[0];
+      if (!fi) {
+        showToast("No se encontró el detalle de este hallazgo.", true);
+        return;
+      }
+      const isSeyses = ["SUPERADMIN", "COORDINATOR", "AUDITOR"].includes(App.user.role);
+      const isContractor = ["CONTRACTOR_ADMIN", "CONTRACTOR_USER"].includes(App.user.role);
+      const pVal = fi.probability || 2;
+      const iVal = fi.impact || 2;
+      const scVal = fi.risk_score || (pVal * iVal);
+      App.openDrawer(`Detalle del Hallazgo — ${fi.code}`, `
+        <div class="card" style="padding:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <div>${badgeCriticality(fi.criticality)} ${badgeStatus(fi.status)}</div>
+            <span class="mono muted">P=${pVal} × I=${iVal} = <strong>${scVal}</strong></span>
+          </div>
+          <h4 style="margin:4px 0 6px;">${esc(fi.labor_concept)} (${esc(fi.requirement_code)})</h4>
+          <p style="margin:0 0 10px;font-size:13px;">${esc(fi.description)}</p>
+          <div class="muted" style="font-size:12px;">
+            <div><strong>Contratista:</strong> ${esc(fi.contractor_name)} · <strong>Periodo:</strong> ${esc(fi.period_code)}</div>
+            <div><strong>Trabajador:</strong> ${esc(fi.worker_name || "General")} ${fi.worker_dni ? `(${esc(fi.worker_dni)})` : ""}</div>
+            <div><strong>Base Normativa:</strong> ${esc(fi.legal_basis)}</div>
+            <div><strong>Fecha Límite Subsanación:</strong> ${fmtDatePE(fi.remediation_due_date)} ${fi.closed_at ? `· <strong>Cerrado el:</strong> ${fmtDatePE(fi.closed_at)}` : ""}</div>
+          </div>
+        </div>
+
+        <div class="card" style="padding:14px;">
+          <h4 style="margin:0 0 8px;">Cuadre Económico (PEN S/)</h4>
+          <table>
+            <tr><td>Importe Declarado</td><td class="text-right mono">${fmtPEN(fi.declared_amount)}</td></tr>
+            <tr><td>Importe Recalculado SEYSES</td><td class="text-right mono"><strong>${fmtPEN(fi.recalculated_amount)}</strong></td></tr>
+            <tr><td><strong>Contingencia Confirmada</strong></td><td class="text-right mono"><strong>${fmtPEN(fi.contingency_confirmed)}</strong></td></tr>
+            <tr><td>Importe Regularizado Acreditado</td><td class="text-right mono" style="color:var(--green);"><strong>${fmtPEN(fi.regularized_amount)}</strong></td></tr>
+            <tr><td><strong>Saldo Pendiente (Confirmada − Regularizado)</strong></td><td class="text-right mono" style="color:${Number(fi.contingency_pending) > 0 ? "var(--red)" : "var(--green)"};"><strong>${fmtPEN(fi.contingency_pending)}</strong></td></tr>
+          </table>
+        </div>
+
+        <div class="alert-banner alert-info" style="flex-direction:column;align-items:flex-start;gap:4px;">
+          <strong>Acción de Supervisión (${esc(fi.criticality === "MEDIO" ? "MODERADO" : fi.criticality)}):</strong>
+          <span>${esc(fi.supervision_action || CRITICALITY_HELP[fi.criticality] || "")}</span>
+        </div>
+
+        <div class="actions-row" style="margin-top:12px;">
+          ${isSeyses && fi.status !== "CERRADO" ? `
+            <button class="btn btn-outline btn-sm" onclick="ViewsAudit.sendFindingEmailAlert('${fi.id}', '${esc(fi.code)}')">✉ Enviar Alerta Correo</button>
+            <button class="btn btn-outline btn-sm" onclick="App.closeDrawer();ViewsAudit.openEvaluateRiskModal('${fi.id}', '${esc(fi.code)}', ${pVal}, ${iVal})">Reevaluar P×I</button>
+            <button class="btn btn-teal btn-sm" onclick="App.closeDrawer();ViewsAudit.quickUpdateFinding('${fi.id}', 'CERRADO')">Cerrar Hallazgo</button>
+          ` : ""}
+          ${(isContractor || isSeyses) && fi.status !== "CERRADO" ? `
+            <button class="btn btn-primary btn-sm" onclick="App.closeDrawer();ViewsAudit.openSubmitRemediationModal('${fi.id}', '${esc(fi.code)}', '${fi.contingency_pending}')">Presentar Subsanación</button>
+          ` : ""}
+        </div>
+      `);
+    } catch (e) {
+      showToast(e.message || "Error al abrir el detalle del hallazgo.", true);
+    }
   },
 
   async quickUpdateFinding(id, status) {
@@ -601,23 +677,21 @@ const ViewsAudit = {
           <p>Deduplicación automática por <code>obligation_uid</code> para evitar doble conteo entre Boleta, PLAME y PDT 601. Separado de multas administrativas SUNAFIL.</p>
         </div>
       </div>
-      <div class="kpi-grid">
-        <div class="kpi-card blue"><div class="kpi-label">Contingencia Potencial</div><div class="kpi-value">${fmtPEN(s.contingency_potential)}</div><div class="kpi-sub">Pendiente de confirmación técnica</div></div>
+      <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));">
         <div class="kpi-card amber"><div class="kpi-label">Contingencia Confirmada</div><div class="kpi-value">${fmtPEN(s.contingency_confirmed)}</div><div class="kpi-sub">${s.unique_obligations_count} obligaciones económicas únicas</div></div>
         <div class="kpi-card green"><div class="kpi-label">Importe Regularizado</div><div class="kpi-value">${fmtPEN(s.contingency_regularized)}</div><div class="kpi-sub">Acreditado y validado por SEYSES</div></div>
-        <div class="kpi-card red"><div class="kpi-label">Contingencia Pendiente</div><div class="kpi-value">${fmtPEN(s.contingency_pending)}</div><div class="kpi-sub">Confirmada − Regularizada</div></div>
+        <div class="kpi-card red"><div class="kpi-label">Contingencia Pendiente (Diferencia)</div><div class="kpi-value">${fmtPEN(s.contingency_pending)}</div><div class="kpi-sub">Confirmada − Regularizada</div></div>
       </div>
       <div class="card">
         <div class="card-header"><h3 class="card-title">Resumen Deduplicado por Empresa Contratista</h3></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Contratista</th><th>Oblig. Únicas</th><th class="text-right">Potencial</th><th class="text-right">Confirmada</th><th class="text-right">Regularizada</th><th class="text-right">Pendiente</th></tr></thead>
+            <thead><tr><th>Contratista</th><th>Oblig. Únicas</th><th class="text-right">Confirmada</th><th class="text-right">Regularizada</th><th class="text-right">Pendiente</th></tr></thead>
             <tbody>
               ${d.by_contractor.map(c => `
                 <tr>
                   <td><strong>${esc(c.contractor_name)}</strong></td>
                   <td>${c.unique_obligations_count}</td>
-                  <td class="text-right mono">${fmtPEN(c.contingency_potential)}</td>
                   <td class="text-right mono">${fmtPEN(c.contingency_confirmed)}</td>
                   <td class="text-right mono" style="color:var(--green);">${fmtPEN(c.contingency_regularized)}</td>
                   <td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(c.contingency_pending)}</strong></td>

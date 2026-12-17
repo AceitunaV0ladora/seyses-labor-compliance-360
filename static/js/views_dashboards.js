@@ -33,10 +33,10 @@ const ViewsDashboards = {
           <div class="kpi-value">${esc(g.cumplimiento_documental.display)}</div>
           <div class="kpi-sub">${g.reqs_conform} conformes · ${g.reqs_observed} observados · ${g.reqs_pending} pend.</div>
         </div>
-        <div class="kpi-card blue" onclick="App.navigate('validation_matrix')" title="Fórmula: Conceptos económicos conformes / Conceptos económicos exigibles × 100 (Base: 30 conceptos de nómina)">
-          <div class="kpi-label">Cumplimiento Laboral (30 Conceptos)</div>
+        <div class="kpi-card blue" onclick="App.navigate('validation_matrix')" title="Fórmula: Evaluaciones conformes / (Trabajadores × 27 conceptos económicos) × 100. Clic para filtrar por trabajador.">
+          <div class="kpi-label">Cumplimiento Laboral (27 Conceptos)</div>
           <div class="kpi-value">${esc(g.cumplimiento_laboral.display)}</div>
-          <div class="kpi-sub">${g.econ_concepts_conform} / ${g.econ_concepts_applicable} conceptos econ. conformes · ${g.econ_concepts_na} NA</div>
+          <div class="kpi-sub">${g.econ_concepts_conform} / ${g.econ_concepts_applicable} conformes · <strong>${g.econ_concepts_non_conform} obs.</strong> (${g.econ_worker_period_slots} trab. × ${g.econ_concepts_base_count})</div>
         </div>
         <div class="kpi-card" onclick="App.navigate('workers')">
           <div class="kpi-label">Trabajadores Supervisados</div>
@@ -48,7 +48,7 @@ const ViewsDashboards = {
           <div class="kpi-value">${fmtPEN(e.contingency_pending)}</div>
           <div class="kpi-sub">Confirmada: ${fmtPEN(e.contingency_confirmed)} · Reg.: ${fmtPEN(e.contingency_regularized)}</div>
         </div>
-        <div class="kpi-card amber" onclick="App.navigate('findings')">
+        <div class="kpi-card amber" onclick="App.navigate('findings', {only_open:'1'})" title="Crítico (16–25): escalamiento inmediato a Statkraft. Alto (10–15): plan correctivo y seguimiento prioritario. Clic para ver hallazgos abiertos.">
           <div class="kpi-label">Riesgos Críticos / Altos</div>
           <div class="kpi-value">${r.critico} Crít. / ${r.alto} Alt.</div>
           <div class="kpi-sub">Abiertos: ${r.open_findings} · Reincidencias: ${r.recidivists} · Subsanación: ${esc(g.tasa_subsanacion.display)}</div>
@@ -60,24 +60,29 @@ const ViewsDashboards = {
           <div class="card-header"><h3 class="card-title">Indicadores Económicos Deduplicados</h3><span class="badge badge-navy">${e.unique_obligations_count} oblig. únicas</span></div>
           <div class="table-wrap" style="border:none;">
             <table>
-              <tr><td>Contingencia Potencial</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_potential)}</strong></td></tr>
               <tr><td>Contingencia Confirmada</td><td class="text-right mono"><strong>${fmtPEN(e.contingency_confirmed)}</strong></td></tr>
               <tr><td>Importe Regularizado Acreditado</td><td class="text-right mono" style="color:var(--green);"><strong>${fmtPEN(e.contingency_regularized)}</strong></td></tr>
-              <tr><td><strong>Contingencia Pendiente</strong></td><td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(e.contingency_pending)}</strong></td></tr>
-              <tr><td class="muted">Diferencias Remunerativas</td><td class="text-right mono">${fmtPEN(e.diff_remunerativas)}</td></tr>
+              <tr><td><strong>Contingencia Pendiente (Diferencia)</strong></td><td class="text-right mono" style="color:var(--red);"><strong>${fmtPEN(e.contingency_pending)}</strong></td></tr>
+              <tr><td class="muted">Diferencias Remunerativas y Conciliación</td><td class="text-right mono">${fmtPEN(e.diff_remunerativas)}</td></tr>
               <tr><td class="muted">Diferencias Previsionales</td><td class="text-right mono">${fmtPEN(e.diff_previsionales)}</td></tr>
               <tr><td class="muted">Diferencias Beneficios Sociales</td><td class="text-right mono">${fmtPEN(e.diff_beneficios_sociales)}</td></tr>
+              ${Number(e.diff_seguros_polizas || 0) > 0 ? `<tr><td class="muted">Seguros / Pólizas Obligatorias</td><td class="text-right mono">${fmtPEN(e.diff_seguros_polizas)}</td></tr>` : ""}
             </table>
           </div>
         </div>
 
         <div class="card">
-          <div class="card-header"><h3 class="card-title">Hallazgos por Criticidad</h3></div>
-          ${Charts.donut(ch.findings_by_criticality, {
-            labelKey: "criticality",
-            valueKey: "count",
-            colors: ["#C53030", "#D97706", "#117894", "#86B5D8"],
-          })}
+          <div class="card-header"><h3 class="card-title">Hallazgos por Criticidad</h3><span class="muted" style="font-size:11px;">Hover = guía · Clic = detalle</span></div>
+          <div id="chart-crit-donut">
+            ${Charts.donut(ch.findings_by_criticality, {
+              labelKey: "criticality",
+              valueKey: "count",
+              colors: ["#C53030", "#D97706", "#117894", "#86B5D8"],
+              labelMap: { CRITICO: "CRÍTICO", ALTO: "ALTO", MEDIO: "MODERADO", BAJO: "BAJO" },
+              tooltipMap: CRITICALITY_HELP,
+              onClickAttr: "criticality",
+            })}
+          </div>
         </div>
 
         <div class="card">
@@ -131,93 +136,69 @@ const ViewsDashboards = {
           })}
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title">Matriz de Evaluación de Riesgo Laboral (P × I)</h3>
-            <button class="btn btn-outline btn-sm" onclick="ViewsAudit.openRiskMethodologyModal()">📘 Metodología</button>
+        ${ch.risk_history_by_company && ch.risk_history_by_company.companies && ch.risk_history_by_company.companies.length ? `
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h3 class="card-title">Resumen de Riesgo Histórico (Gráfico de Puntos)</h3>
+                <span class="muted" style="font-size:11.5px;">Activa o desactiva empresas para comparar su evolución mensual</span>
+              </div>
+              <div class="actions-row">
+                <select id="risk-hist-metric" style="padding:5px 9px;border:1px solid var(--border-strong);border-radius:3px;background:var(--surface-alt);color:var(--text);font-size:12px;">
+                  <option value="accumulated_pending" selected>Saldo Pendiente Acumulado (S/)</option>
+                  <option value="confirmed">Contingencia Confirmada Mensual (S/)</option>
+                  <option value="regularized">Importe Regularizado Mensual (S/)</option>
+                </select>
+              </div>
+            </div>
+            <div class="demo-strip" id="risk-hist-company-chips" style="margin-bottom:10px;">
+              <button type="button" class="demo-chip active" data-rh-all="1">Todas (${ch.risk_history_by_company.companies.length})</button>
+              ${ch.risk_history_by_company.companies.map(c => `
+                <button type="button" class="demo-chip active" data-rh-cid="${esc(c.contractor_id)}">✓ ${esc(c.name)}</button>
+              `).join("")}
+            </div>
+            <div id="risk-hist-dot-chart">
+              ${Charts.multiCompanyDotChart(ch.risk_history_by_company, { metricKey: "accumulated_pending" })}
+            </div>
           </div>
-          ${ViewsAudit.renderRiskHeatmap5x5(ch.risk_matrix_5x5)}
-          <div class="table-wrap" style="margin-top:12px;">
-            <table>
-              <thead><tr><th>Nivel (Puntaje)</th><th>Abiertos</th><th>Reinc.</th><th>Trab.</th><th class="text-right">Pendiente</th></tr></thead>
-              <tbody>
-                ${ch.risk_matrix.map(rm => `
-                  <tr style="cursor:pointer;" onclick="App.navigate('findings', {criticality:'${rm.criticality}'})" title="${esc(rm.action || "")}">
-                    <td>${badgeCriticality(rm.criticality)} <span class="mono muted" style="font-size:10.5px;">(${esc(rm.range_text || "")})</span></td>
-                    <td><strong>${rm.open_count}</strong></td>
-                    <td>${rm.recidivist_count}</td>
-                    <td>${rm.workers_affected}</td>
-                    <td class="text-right mono">${fmtPEN(rm.contingency_pending)}</td>
-                  </tr>`).join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        ` : ""}
       </div>
-
-      ${ch.risk_history_by_company && ch.risk_history_by_company.companies && ch.risk_history_by_company.companies.length ? `
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title">Resumen de Riesgo Histórico — Comparativo Multi-Empresa (Gráfico de Puntos)</h3>
-              <span class="muted" style="font-size:11.5px;">Selecciona una o varias empresas para comparar su evolución mensual</span>
-            </div>
-            <div class="actions-row">
-              <select id="risk-hist-metric" style="padding:5px 9px;border:1px solid var(--border-strong);border-radius:3px;background:var(--surface-alt);color:var(--text);font-size:12px;">
-                <option value="accumulated_pending" selected>Saldo Pendiente Acumulado (S/)</option>
-                <option value="confirmed">Contingencia Confirmada Mensual (S/)</option>
-                <option value="regularized">Importe Regularizado Mensual (S/)</option>
-              </select>
-            </div>
-          </div>
-          <div class="demo-strip" id="risk-hist-company-chips" style="margin-bottom:10px;">
-            <button type="button" class="demo-chip active" data-rh-all="1">Todas (${ch.risk_history_by_company.companies.length})</button>
-            ${ch.risk_history_by_company.companies.map(c => `
-              <button type="button" class="demo-chip active" data-rh-cid="${esc(c.contractor_id)}">✓ ${esc(c.name)}</button>
-            `).join("")}
-          </div>
-          <div id="risk-hist-dot-chart">
-            ${Charts.multiCompanyDotChart(ch.risk_history_by_company, { metricKey: "accumulated_pending" })}
-          </div>
-        </div>
-      ` : ""}
 
       ${ch.economic_concepts_matrix && ch.economic_concepts_matrix.length ? `
         <div class="card">
           <div class="card-header">
             <div>
-              <h3 class="card-title">Matriz de 30 Conceptos Económicos de Nómina — Cumplimiento Laboral</h3>
-              <span class="muted" style="font-size:11.5px;">Fórmula: <strong>Conceptos económicos conformes (${g.econ_concepts_conform}) / Conceptos económicos exigibles (${g.econ_concepts_applicable}) × 100 = ${esc(g.cumplimiento_laboral.display)}</strong></span>
+              <h3 class="card-title">Matriz de 27 Conceptos Económicos de Nómina — Cumplimiento Laboral</h3>
+              <span class="muted" style="font-size:11.5px;">Fórmula: <strong>Conformes (${g.econ_concepts_conform}) / Auditadas (${g.econ_concepts_applicable} = ${g.econ_worker_period_slots} trab. × ${g.econ_concepts_base_count} conceptos) × 100 = ${esc(g.cumplimiento_laboral.display)}</strong> · Observadas: <strong>${g.econ_concepts_non_conform}</strong> (Pólizas SCTR y Vida Ley auditadas en REQ-02/REQ-03)</span>
             </div>
-            <span class="badge badge-blue">Base: 30 Conceptos Excel</span>
+            <button class="btn btn-outline btn-sm" onclick="App.navigate('validation_matrix')">Filtrar por Trabajador →</button>
           </div>
           <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
             <table>
               <thead>
                 <tr>
-                  <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th><th>KPI</th>
-                  <th class="text-right">Exigibles</th><th class="text-right">Conformes</th>
-                  <th class="text-right">Observados</th><th class="text-right">NA</th>
-                  <th class="text-right">% Cumplim.</th><th class="text-right">Diferencia (PEN)</th>
+                  <th>N.º</th><th>Concepto Económico</th><th>Naturaleza</th>
+                  <th class="text-right">Evaluados (Trab.)</th><th class="text-right">Conformes</th>
+                  <th class="text-right">Observados</th><th class="text-right">% Cumplim.</th>
+                  <th class="text-right">Pendiente (PEN)</th>
                 </tr>
               </thead>
               <tbody>
                 ${ch.economic_concepts_matrix.map(ec => {
-                  const pctBadge = ec.exigible_count === 0
-                    ? `<span class="badge badge-gray">NA</span>`
-                    : (ec.non_conform_count === 0
-                        ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
-                        : `<span class="badge ${ec.compliance_pct >= 60 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`);
+                  const pctBadge = ec.non_conform_count === 0
+                    ? `<span class="badge badge-green">${esc(ec.compliance_display)}</span>`
+                    : `<span class="badge ${ec.compliance_pct >= 80 ? "badge-amber" : "badge-red"}">${esc(ec.compliance_display)}</span>`;
+                  const rowClick = ec.sample_finding_id
+                    ? `style="cursor:pointer;" title="Clic para abrir el detalle del hallazgo ${esc(ec.sample_finding_code || "")}" onclick="ViewsAudit.openFindingDetailDrawer('${ec.sample_finding_id}')"`
+                    : "";
                   return `
-                    <tr>
+                    <tr ${rowClick}>
                       <td class="mono"><strong>${ec.seq}</strong></td>
                       <td><strong>${esc(ec.name)}</strong> <span class="mono muted" style="font-size:10.5px;">(${esc(ec.req)})</span></td>
                       <td><span class="badge badge-gray">${esc(ec.nature)}</span></td>
-                      <td class="mono">${esc(ec.kpi_flag)}</td>
-                      <td class="text-right mono">${ec.exigible_count}</td>
+                      <td class="text-right mono">${ec.evaluated_count}</td>
                       <td class="text-right mono" style="color:var(--green);"><strong>${ec.conform_count}</strong></td>
                       <td class="text-right mono" style="color:${ec.non_conform_count > 0 ? "var(--red)" : "inherit"};"><strong>${ec.non_conform_count}</strong></td>
-                      <td class="text-right mono muted">${ec.na_count}</td>
                       <td class="text-right">${pctBadge}</td>
                       <td class="text-right mono">${Number(ec.economic_difference) > 0 ? `<strong>${fmtPEN(ec.economic_difference)}</strong>` : fmtPEN(0)}</td>
                     </tr>`;
@@ -231,6 +212,9 @@ const ViewsDashboards = {
 
     container.querySelectorAll("#chart-req-bars [data-chart-click]").forEach(el => {
       el.addEventListener("click", () => App.navigate("findings", { requirement_code: el.dataset.chartClick }));
+    });
+    container.querySelectorAll("#chart-crit-donut [data-donut-click]").forEach(el => {
+      el.addEventListener("click", () => App.navigate("findings", { criticality: el.dataset.donutClick, only_open: "1" }));
     });
 
     // Interactive Multi-Company Historical Risk Dot Chart controls
@@ -312,7 +296,7 @@ const ViewsDashboards = {
             <thead><tr><th>Código</th><th>Criticidad</th><th>Contratista</th><th>Periodo</th><th>Requisito</th><th>Concepto Laboral</th><th>Límite</th><th>Cont. Pend.</th><th>Estado</th></tr></thead>
             <tbody>
               ${op.priority_queue.map(q => `
-                <tr style="cursor:pointer;" onclick="App.navigate('findings')">
+                <tr style="cursor:pointer;" title="Clic para abrir el detalle del hallazgo ${esc(q.code)}" onclick="ViewsAudit.openFindingDetailDrawer('${q.id}')">
                   <td class="mono"><strong>${esc(q.code)}</strong> ${q.is_recidivist ? '<span class="badge badge-red">REINC</span>' : ""}</td>
                   <td>${badgeCriticality(q.criticality)}</td>
                   <td>${esc(q.contractor_name)}</td>

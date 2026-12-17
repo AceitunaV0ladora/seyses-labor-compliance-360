@@ -455,11 +455,53 @@ def _map_criticality(excel_risk: str) -> str:
     return "BAJO"
 
 
-def _map_finding_status(estado_tecnico: str, riesgo_vigente: str) -> str:
+# Realistic Peruvian names replacing "Trabajador ficticio A01..G05" for clear demo readability
+REALISTIC_WORKER_NAMES: dict[str, str] = {
+    "A01": "Carlos Mendoza Quispe",
+    "A02": "Lucía Paredes Torres",
+    "A03": "Jorge Ramírez Silva",
+    "A04": "María Castro López",
+    "A05": "Diego Huamán Flores",
+    "B01": "Andrea Morales Vega",
+    "B02": "Luis Herrera Campos",
+    "B03": "Sofía Navarro Ríos",
+    "B04": "Miguel Salazar Cruz",
+    "B05": "Camila Rojas Peña",
+    "G01": "Ricardo Vargas León",
+    "G02": "Valeria Soto Chávez",
+    "G03": "Fernando Aguilar Díaz",
+    "G04": "Paola Delgado Mendoza",
+    "G05": "Andrés Castillo Romero",
+}
+
+
+def _normalize_worker_name(wcode: str, raw_name: str) -> str:
+    clean = _clean_str(raw_name)
+    code_up = _clean_str(wcode).upper()
+    if not clean or "ficticio" in clean.lower():
+        return REALISTIC_WORKER_NAMES.get(code_up, clean or f"Colaborador {code_up}")
+    return clean
+
+
+def _clean_excel_sustento(raw: str) -> str:
+    txt = _clean_str(raw)
+    if not txt:
+        return ""
+    if txt.upper().startswith("DEMO:"):
+        return ""
+    # Strip trailing Excel risk annotations like "P=4, I=5" or "Matriz riesgo Excel..."
+    txt = re.sub(r"\s*Matriz riesgo Excel:.*$", "", txt, flags=re.IGNORECASE).strip()
+    txt = re.sub(r"\s*;?\s*P\s*=\s*\d+\s*,\s*I\s*=\s*\d+\.?$", "", txt, flags=re.IGNORECASE).strip()
+    return txt
+
+
+def _map_finding_status(estado_tecnico: str, riesgo_vigente: str, conf_amt: Decimal = Decimal("0.00"), reg_amt: Decimal = Decimal("0.00")) -> str:
     et = estado_tecnico.strip().lower()
     rv = riesgo_vigente.strip().lower()
-    if "regularizado" in et or "cerrado" in rv:
+    if "regularizado" in et or "cerrado" in rv or (conf_amt > Decimal("0.00") and reg_amt >= conf_amt):
         return "CERRADO"
+    if conf_amt > Decimal("0.00") and Decimal("0.00") < reg_amt < conf_amt:
+        return "SUBSANADO_PARCIALMENTE"
     if "revisar inversa" in et:
         return "EN_REVISION"
     if "confirmado" in et:
@@ -473,17 +515,17 @@ def _map_finding_type(concepto: str, grupo: str, tipo_riesgo: str) -> str:
     c = concepto.strip().lower()
     if "inversa" in tr:
         return "ERROR_CALCULO"
-    if c in ("afp fondo", "afp seguro", "afp comisión", "onp", "essalud"):
+    if c in ("afp fondo", "afp seguro", "afp comisión", "afp comision", "onp", "essalud", "quinta categoría", "quinta categoria"):
         return "DIFERENCIA_PREVISIONAL"
-    if c in ("sctr salud", "sctr pensión", "vida ley"):
+    if c in ("sctr salud", "sctr pensión", "sctr pension", "vida ley"):
         return "FALTA_COBERTURA_ACREDITADA"
-    if c in ("liquidación", "cts", "gratificación"):
+    if c in ("liquidación", "liquidacion", "cts", "gratificación", "gratificacion", "utilidades"):
         return "DIFERENCIA_BENEFICIOS_SOCIALES"
-    if grp == "ingreso" or "ingreso" in tr:
+    if c in ("tardanzas", "otros descuentos", "depósito bancario", "deposito bancario") or grp in ("ingreso", "banco") or "ingreso" in tr:
         return "DIFERENCIA_REMUNERATIVA"
     if grp == "descuento":
         return "DIFERENCIA_PREVISIONAL"
-    return "ERROR_CALCULO"
+    return "DIFERENCIA_REMUNERATIVA"
 
 
 def _map_demo_tag(tipo_riesgo: str, estado_tecnico: str) -> str:
@@ -981,7 +1023,8 @@ def sync_audit_workbook_into_db(
         emp = _clean_str(b.get("Empresa"))
         cid = contractor_ids[emp]
         sc_id = contract_ids[emp]
-        full_name = _clean_str(b.get("Trabajador")) or f"Trabajador {wcode}"
+        raw_wname = _clean_str(b.get("Trabajador"))
+        full_name = _normalize_worker_name(wcode, raw_wname)
         hire_date = _to_iso_date(b.get("Fecha ingreso")) or "2025-01-01"
         sueldo = _num_dec(b.get("Sueldo"))
         pension_sys = _map_pension_system(_clean_str(b.get("Pensión")), _clean_str(b.get("AFP")))
@@ -1083,6 +1126,8 @@ def sync_audit_workbook_into_db(
             "has_af": has_af,
         }
         worker_id_by_emp_name[(emp, full_name.lower())] = w_id
+        if raw_wname:
+            worker_id_by_emp_name[(emp, raw_wname.lower())] = w_id
 
     # 5. UPSERT SUPERVISION PERIODS
     period_map: dict[tuple[str, str], str] = {}
@@ -1539,9 +1584,9 @@ def sync_audit_workbook_into_db(
         wp_result = "NO_CONFORME" if estado_obs != "CONFORME" else "CONFORME"
         wp_crit = _map_criticality(_clean_str(gest_r.get("Riesgo"))) if gest_r else "BAJO"
         wp_obs = (
-            f"[{oid}] {gest_r.get('Estado técnico')}: Potencial S/ {pot_amt:.2f} | Inversa S/ {inv_amt:.2f}. {_clean_str(gest_r.get('Sustento'))}"
+            f"Observación detectada en {concepto}: Declarado S/ {decl_amt:.2f} vs Recalculado S/ {esp_amt:.2f} (Dif. S/ {diff_amt:.2f})."
             if gest_r
-            else f"Conforme según recálculo Excel ({pcode})."
+            else f"Conforme según auditoría de nómina ({pcode})."
         )
         concept_code = re.sub(r"[^A-Z0-9]+", "_", concepto.upper()).strip("_")[:24]
         aud_conf = 1 if gest_r and _num_dec(gest_r.get("Confirmado")) > 0 else 0
@@ -1779,7 +1824,7 @@ def sync_audit_workbook_into_db(
         score_val = risk_eval["risk_score"]
         criticality = risk_eval["criticality"]
         sup_action = risk_eval["supervision_action"]
-        status = _map_finding_status(estado_tec, riesgo_vig)
+        status = _map_finding_status(estado_tec, riesgo_vig, conf_amt, reg_amt)
         demo_tag = _map_demo_tag(tipo_riesgo, estado_tec)
 
         rec_key = (emp, wcode, concepto.lower())
@@ -1791,17 +1836,18 @@ def sync_audit_workbook_into_db(
         due_dt = _period_end_date(pcode)
         closed_at = f"{rev_dt}T17:00:00-05:00" if status == "CERRADO" else None
 
+        clean_sust = _clean_excel_sustento(sustento)
         desc_parts = [
-            f"[{estado_tec}] {concepto} ({grupo}) – Declarado S/ {decl_amt:.2f} vs Recalculado S/ {esp_amt:.2f} (Dif. S/ {diff_amt:.2f}).",
+            f"{concepto} ({grupo}): Declarado S/ {decl_amt:,.2f} vs Recalculado S/ {esp_amt:,.2f} (Diferencia S/ {abs(diff_amt):,.2f}).",
         ]
-        if inv_amt > 0:
-            desc_parts.append(f"Diferencia inversa de S/ {inv_amt:.2f} sujeta a revisión (no suma a contingencia confirmada).")
-        if g.get("Puntaje") is not None:
-            desc_parts.append(
-                f"Matriz riesgo Excel: Prob={g.get('Probabilidad')}, Imp={g.get('Impacto')}, Puntaje={g.get('Puntaje')} ({riesgo_excel})."
-            )
-        if sustento:
-            desc_parts.append(sustento)
+        if inv_amt > 0 and conf_amt == 0:
+            desc_parts.append(f"Diferencia inversa de S/ {inv_amt:,.2f} sujeta a verificación (sin saldo exigible al trabajador).")
+        elif reg_amt > 0 and pend_amt > 0:
+            desc_parts.append(f"Regularizado parcialmente S/ {reg_amt:,.2f}; saldo pendiente S/ {pend_amt:,.2f}.")
+        elif reg_amt > 0 and pend_amt == 0:
+            desc_parts.append(f"Subsanado y acreditado íntegramente por S/ {reg_amt:,.2f}.")
+        if clean_sust:
+            desc_parts.append(clean_sust)
         description = " ".join(desc_parts)
 
         new_f_fields = {
@@ -2057,14 +2103,7 @@ def sync_audit_workbook_into_db(
                 )
 
         acc = evaluate_period_accreditation(db, pid)
-        ries = riesgo_map.get((pcode, emp)) or {}
-        ctrl = control_map.get((pcode, emp)) or {}
-        excel_note = (
-            f"Riesgo Excel: {_clean_str(ries.get('Conclusión del riesgo')) or 'N/A'} "
-            f"(Acumulado: {_clean_str(ries.get('Riesgo vigente acumulado')) or 'N/A'}). "
-            f"{_clean_str(ctrl.get('Descripción de incumplimientos'))}"
-        ).strip()
-        notes = f"{' '.join(acc['reasons'])} | {excel_note}"
+        notes = " ".join(acc["reasons"]).strip()
         db.execute(
             "UPDATE supervision_periods SET accreditation_status = ?, accreditation_notes = ?, updated_at = ? WHERE id = ?",
             (acc["suggested_status"], notes, now, pid),

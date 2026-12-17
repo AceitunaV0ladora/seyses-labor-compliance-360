@@ -94,10 +94,18 @@ function esc(str) {
   return String(str).replace(/[&<>"']/g, s => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[s]));
 }
 
+const CRITICALITY_HELP = {
+  CRITICO: "CRÍTICO (Puntaje 16–25): Vulneración grave o afectación económica elevada/sistémica. Acción: Escalar inmediatamente a Statkraft y realizar seguimiento prioritario hasta acreditar la subsanación.",
+  ALTO: "ALTO (Puntaje 10–15): Incumplimiento recurrente o con afectación colectiva/significativa. Acción: Notificar el incumplimiento, solicitar plan correctivo y realizar seguimiento prioritario.",
+  MEDIO: "MODERADO (Puntaje 5–9): Incidencia ocasional con afectación económica individual o deficiencia puntual. Acción: Solicitar evidencia de subsanación y verificar su cumplimiento.",
+  BAJO: "BAJO (Puntaje 1–4): Incidencia formal o diferencia menor aislada. Acción: Solicitar corrección ordinaria.",
+};
+
 function badgeCriticality(c) {
   const map = { CRITICO: "badge-red", ALTO: "badge-amber", MEDIO: "badge-blue", BAJO: "badge-gray" };
   const lbl = { CRITICO: "CRÍTICO", ALTO: "ALTO", MEDIO: "MODERADO", BAJO: "BAJO" };
-  return `<span class="badge ${map[c] || "badge-gray"}">${esc(lbl[c] || c)}</span>`;
+  const tip = CRITICALITY_HELP[c] || "";
+  return `<span class="badge ${map[c] || "badge-gray"}" title="${esc(tip)}" style="cursor:help;">${esc(lbl[c] || c)}</span>`;
 }
 
 function badgeStatus(st) {

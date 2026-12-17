@@ -25,27 +25,37 @@ const Charts = {
     }).join("") + `</div>`;
   },
 
-  donut(items, { labelKey, valueKey, colors }) {
+  donut(items, { labelKey, valueKey, colors, labelMap = null, tooltipMap = null, onClickAttr = "" }) {
     const total = (items || []).reduce((s, i) => s + (Number(i[valueKey]) || 0), 0);
     if (!total) return `<div class="muted" style="padding:18px;text-align:center;">Sin hallazgos abiertos.</div>`;
     let acc = 0;
     const r = 52, cx = 70, cy = 70, circ = 2 * Math.PI * r;
     const segs = items.map((item, idx) => {
+      const rawKey = String(item[labelKey] || "");
+      const dispLbl = (labelMap && labelMap[rawKey]) || rawKey;
       const val = Number(item[valueKey]) || 0;
       const frac = val / total;
       const dash = frac * circ;
       const offset = -acc * circ;
       acc += frac;
-      return `<circle r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="${colors[idx % colors.length]}" stroke-width="20" stroke-dasharray="${dash} ${circ}" stroke-dashoffset="${offset}" transform="rotate(-90 ${cx} ${cy})"><title>${esc(item[labelKey])}: ${val}</title></circle>`;
+      const tip = (tooltipMap && tooltipMap[rawKey]) ? `${dispLbl}: ${val} hallazgo(s)\n${tooltipMap[rawKey]}` : `${dispLbl}: ${val}`;
+      const clickAttr = onClickAttr ? `data-donut-click="${esc(rawKey)}" style="cursor:pointer;"` : "";
+      return `<circle ${clickAttr} r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="${colors[idx % colors.length]}" stroke-width="20" stroke-dasharray="${dash} ${circ}" stroke-dashoffset="${offset}" transform="rotate(-90 ${cx} ${cy})"><title>${esc(tip)}</title></circle>`;
     }).join("");
-    const legend = items.map((item, idx) => `
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:5px;">
+    const legend = items.map((item, idx) => {
+      const rawKey = String(item[labelKey] || "");
+      const dispLbl = (labelMap && labelMap[rawKey]) || rawKey;
+      const tip = (tooltipMap && tooltipMap[rawKey]) ? `${tooltipMap[rawKey]} (Clic para ver hallazgos)` : `${dispLbl}: ${item[valueKey]}`;
+      const clickAttr = onClickAttr ? `data-donut-click="${esc(rawKey)}"` : "";
+      return `
+      <div ${clickAttr} title="${esc(tip)}" style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;margin-bottom:5px;padding:3px 6px;border-radius:3px;${onClickAttr ? "cursor:pointer;" : ""}" onmouseover="this.style.background='var(--surface-alt)'" onmouseout="this.style.background='transparent'">
         <span style="display:flex;align-items:center;gap:6px;">
           <span style="width:10px;height:10px;border-radius:3px;background:${colors[idx % colors.length]};display:inline-block;"></span>
-          ${esc(item[labelKey])}
+          <strong>${esc(dispLbl)}</strong>
         </span>
-        <strong>${item[valueKey]}</strong>
-      </div>`).join("");
+        <strong class="mono">${item[valueKey]}</strong>
+      </div>`;
+    }).join("");
     return `
       <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;">
         <svg width="140" height="140" viewBox="0 0 140 140">
