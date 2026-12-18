@@ -1,0 +1,22 @@
+name: Keep Render App Awake
+
+on:
+  schedule:
+    # Ping every 10 minutes (Render Free sleeps after 15 min of inactivity)
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping SEYSES Labor Compliance 360 on Render
+        run: |
+          echo "Pinging https://seyses-labor-compliance-360.onrender.com/api/docs ..."
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 https://seyses-labor-compliance-360.onrender.com/api/docs || echo "000")
+          echo "HTTP Status: $STATUS"
+          if [ "$STATUS" -ge 200 ] && [ "$STATUS" -lt 400 ]; then
+            echo "Service is awake and healthy!"
+          else
+            echo "Warning: service returned $STATUS (may still be waking up)."
+          fi
